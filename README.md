@@ -57,6 +57,26 @@ The **renderer is not the operating system**. Native actions go through the main
 
 Site restrictions, broken upstream extractors, DRM, missing models, drivers and network failures can limit functionality. No claim is made that every download source succeeds.
 
+## Engineering challenges and how we solved them
+
+| # | Challenge | How we solved it |
+| --- | --- | --- |
+| 1 | **A privileged desktop app rendering untrusted web content** | An isolated, sandboxed renderer and a preload bridge, with main-window navigation constrained. The embedded webview partition, preload and URL scheme are all validated (#12). |
+| 2 | **AI provider keys stored in plain text and visible to the renderer** | Keys are protected with **OS-backed encryption** and only redacted values cross IPC. Migration of the OS vault is deferred until it is fully ready. |
+| 3 | **Throttled download speeds** | `aria2c` is bundled as an external downloader and an HTTP chunk size is configured. |
+| 4 | **Black screen on some GPUs** | Automatic recovery, plus a user option to disable hardware acceleration. |
+| 5 | **Upstream extractor breakage** (yt-dlp sites change constantly) | An update-and-retry flow with clear error messages instead of silent failure. |
+| 6 | **Shipping a trustworthy Windows build** | An audited Electron security release (#13), dependency audits, a Windows renderer smoke test and NSIS packaging in CI. |
+
+## Branches and development workflow
+
+| Prefix | Purpose |
+| --- | --- |
+| `main` | Audited release line |
+| `security/*` | Electron privilege-boundary and credential hardening |
+| `dependabot/*`, `chore/*` | Dependency updates and maintenance |
+| `docs/*` | Documentation |
+
 ## What I can explain in an interview
 
 The implementation and commit history provide concrete topics to demonstrate—not a claim that every line was written without assistance.
@@ -130,6 +150,15 @@ Some UI development fixtures exist (for example, [src/data/mockVideos.ts](src/da
 - Open the Windows build workflow to demonstrate independent-runner packaging and checksums.
 - Explain one failure mode you addressed (renderer crash, untrusted IPC, or malicious binary replacement), plus one limitation you have not yet solved.
 
+## Roadmap
+
+- [x] yt-dlp and FFmpeg engine with live progress, a Windows installer, an audited Electron boundary
+- [x] Encrypted AI credentials and Groq and Anthropic agent integrations
+- [ ] Code-signed Windows releases with documented auto-update and rollback
+- [ ] Clean-machine install and uninstall verification and feature-by-feature download tests
+- [ ] Complete migration to the OS credential vault
+- [ ] macOS and Linux packaging
+
 ## Ownership and attribution
 
 **Repository owner / project maintainer:** [Poojana Kaveesh Sellahewa](https://github.com/teldigi5-wq). The version-controlled source, [commits](https://github.com/teldigi5-wq/anydl-pro-ultra/commits/main), [PR history](https://github.com/teldigi5-wq/anydl-pro-ultra/pulls?q=is%3Apr) and automated tests are the evidence of work. In interviews, describe which design/code/review tasks you performed personally and disclose collaboration or AI-assisted work accurately. No external penetration-test certification or sole-authorship claim is implied.
@@ -147,3 +176,7 @@ Some UI development fixtures exist (for example, [src/data/mockVideos.ts](src/da
 Only download or process content you are permitted to access and store. Respect copyright, service conditions, security controls and DRM restrictions. Report vulnerabilities privately following [SECURITY.md](SECURITY.md).
 
 **Scope:** Windows desktop engineering portfolio project, **not** a claim of enterprise-grade production certification.
+
+## License
+
+[MIT](LICENSE) © 2026 Poojana Kaveesh Sellahewa. Third-party tools and libraries keep their own licenses.
