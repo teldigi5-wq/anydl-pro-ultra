@@ -176,3 +176,7 @@ Some UI development fixtures exist (for example, [src/data/mockVideos.ts](src/da
 Only download or process content you are permitted to access and store. Respect copyright, service conditions, security controls and DRM restrictions. Report vulnerabilities privately following [SECURITY.md](SECURITY.md).
 
 **Scope:** Windows desktop engineering portfolio project, **not** a claim of enterprise-grade production certification.
+
+## License
+
+[MIT](LICENSE) © 2026 Poojana Kaveesh Sellahewa. Third-party tools and libraries keep their own licenses.
