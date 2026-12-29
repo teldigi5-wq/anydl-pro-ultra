@@ -11,6 +11,16 @@ function webUrl(value) {
   return url.href;
 }
 
+function thumbnailCandidates(info) {
+  const candidates = [info.thumbnail, ...(Array.isArray(info.thumbnails) ? [...info.thumbnails].sort((a,b) => ((b?.width || 0) * (b?.height || 0)) - ((a?.width || 0) * (a?.height || 0))).map(t => t?.url) : [])];
+  const urls = new Set();
+  for (const value of candidates) {
+    try { urls.add(webUrl(value)); } catch { /* ignore invalid extractor metadata */ }
+    if (urls.size >= 8) break;
+  }
+  return [...urls];
+}
+
 function sourceBytes(format, duration) {
   if (positive(format?.filesize)) return { bytes: format.filesize, exact: true };
   if (positive(format?.filesize_approx)) return { bytes: format.filesize_approx, exact: false };
@@ -138,13 +148,28 @@ function createProgressTracker(planned = []) {
   };
 }
 
+function validateOutputProbe(probe, params) {
+  const tracks = (Array.isArray(probe?.streams) ? probe.streams : []).filter(track => !track.disposition?.attached_pic);
+  const has = kind => tracks.some(track => track.codec_type === kind);
+  if (!has('audio') && !has('video')) throw new Error('No playable audio or video stream');
+  if ((params.extractAudio || params.resolution === 'Audio Only') && !has('audio')) throw new Error('Missing audio stream');
+  if (!params.extractAudio && params.resolution && params.resolution !== 'Audio Only' && params.resolution !== 'Source quality' && !has('video')) throw new Error('Missing video stream');
+  if (!params.extractAudio && params.streams?.length > 1 && !has('audio')) throw new Error('Missing merged audio stream');
+  const expected = positive(params.expectedDurationSeconds);
+  const actual = Number(probe?.format?.duration);
+  // Only compare when metadata describes the full, unedited, finite source.
+  // Allow container/metadata rounding and timestamp differences.
+  if (expected && Number.isFinite(actual) && actual < expected - Math.max(2, expected * 0.03))
+    throw new Error('Partial media: expected approximately ' + expected + 's, got ' + actual.toFixed(2) + 's');
+}
+
 function transportArgs({ useAria2, aria2Path, concurrentFragments, retries, limitRateKBps }) {
   const clamp = (n, fallback, max) => Number.isFinite(n) ? Math.max(1, Math.min(max, Math.floor(n))) : fallback;
   const parallel = clamp(concurrentFragments, 4, 32);
   const connections = Math.min(16, parallel);
   const retry = clamp(retries, 5, 20);
   const capped = positive(limitRateKBps);
-  const args = ['--continue','--retries',String(retry),'--fragment-retries',String(retry),'--concurrent-fragments',String(parallel),'--socket-timeout','30'];
+  const args = ['--continue','--retries',String(retry),'--fragment-retries',String(retry),'--abort-on-unavailable-fragments','--concurrent-fragments',String(parallel),'--socket-timeout','30'];
   // Native HLS/DASH keeps protocol-specific handling and resume.
   if (useAria2 && aria2Path && !capped) {
     args.push('--downloader', 'http,https:' + aria2Path, '--downloader-args', 'aria2c:-x ' + connections + ' -s ' + connections + ' -k 1M --file-allocation=none');
@@ -187,4 +212,4 @@ function encoderCandidates(gpus, crf, available) {
   candidates.push({ name:'libx264', args:['-c:v','libx264','-preset','medium','-crf',String(quality)] });
   return candidates;
 }
-module.exports = { webUrl, sourceBytes, buildMediaFormats, parseProgress, createProgressTracker, transportArgs, explainFailure, encoderCandidates, probeDirectSize };
+module.exports = { validateOutputProbe, thumbnailCandidates, webUrl, sourceBytes, buildMediaFormats, parseProgress, createProgressTracker, transportArgs, explainFailure, encoderCandidates, probeDirectSize };

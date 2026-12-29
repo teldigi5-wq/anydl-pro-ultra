@@ -4,7 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
-const { webUrl, buildMediaFormats, parseProgress, createProgressTracker, transportArgs, explainFailure, encoderCandidates, probeDirectSize } = require('./media-pipeline.cjs');
+const { validateOutputProbe, thumbnailCandidates, webUrl, buildMediaFormats, parseProgress, createProgressTracker, transportArgs, explainFailure, encoderCandidates, probeDirectSize } = require('./media-pipeline.cjs');
 
 const IS_WIN = process.platform === 'win32';
 
@@ -74,9 +74,9 @@ function getVersion(binPath) {
 
 async function getEngineInfo(settings) {
   const { ytdlp, ffmpeg, ffprobe } = getPaths(settings);
-  const [ytdlpVersion, ffmpegVersion] = await Promise.all([
+  const [ytdlpVersion, ffmpegVersion, ffprobeVersion] = await Promise.all([
     getVersion(ytdlp.path),
-    getVersion(ffmpeg.path)
+    getVersion(ffmpeg.path), getVersion(ffprobe.path)
   ]);
   return {
     ytdlpPath: ytdlp.path,
@@ -85,7 +85,7 @@ async function getEngineInfo(settings) {
     ffmpegPath: ffmpeg.path,
     ffmpegBundled: ffmpeg.bundled,
     ffmpegVersion,
-    ffprobePath: ffprobe.path
+    ffprobePath: ffprobe.path, ffprobeVersion
   };
 }
 
@@ -202,8 +202,7 @@ async function analyzeUrl(url, settings) {
     ...Object.keys(info.automatic_captions || {})
   ]));
 
-  const thumbnail = info.thumbnail ||
-    (Array.isArray(info.thumbnails) && info.thumbnails.length ? info.thumbnails[info.thumbnails.length - 1].url : '');
+  const thumbnails = thumbnailCandidates(info);
 
   return {
     id: (info.id ? `${info.extractor_key || 'src'}-${info.id}` : 'analysis-' + Date.now()),
@@ -212,7 +211,8 @@ async function analyzeUrl(url, settings) {
     creator: info.uploader || info.channel || info.uploader_id || 'Unknown',
     creatorAvatar: info.uploader_url ? undefined : undefined,
     durationSeconds: Math.round(info.duration || 0),
-    thumbnailUrl: thumbnail,
+    thumbnailUrl: thumbnails[0] || '',
+    thumbnailUrls: thumbnails,
     platform: guessPlatform(info.extractor_key || info.extractor),
     viewCount: typeof info.view_count === 'number' ? `${info.view_count.toLocaleString()} views` : undefined,
     uploadDate: info.upload_date ? formatUploadDate(info.upload_date) : undefined,
@@ -339,7 +339,7 @@ function verifiedOutput(dir, candidate) {
 
 function startDownload(id, params, settings, onEvent) {
   if (activeProcs.has(id)) throw new Error('Transfer already running');
-  const { ytdlp, ffmpeg } = getPaths(settings);
+  const { ytdlp, ffmpeg, ffprobe } = getPaths(settings);
   if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(id)) throw new Error('Invalid transfer ID');
   if (typeof params.formatSelector !== 'string' || !params.formatSelector.trim() || params.formatSelector.length > 1024) throw new Error('Invalid stream selection');
   params = { ...params, id, url: webUrl(params.url) };
@@ -407,20 +407,39 @@ function startDownload(id, params, settings, onEvent) {
     lines.forEach(handleLine);
   });
 
-  proc.on('close', (code) => {
+  proc.on('close', async (code) => {
     const entry = activeProcs.get(id);
     if (!entry || entry.proc !== proc) return;
     if (buffer) handleLine(buffer);
     if (errorBuffer) handleLine(errorBuffer);
-    activeProcs.delete(id);
     if (entry.pausedByUser) {
+      activeProcs.delete(id);
       onEvent({ id, type: 'status', status: 'paused', message: 'Paused by user' });
       return;
     }
     const output = verifiedOutput(params.outputDir, lastFilePath);
     if (code === 0 && output) {
-      onEvent({ id, type: 'complete', status: 'completed', ...output });
+      onEvent({ id, type: 'status', status: 'merging', message: 'Checking final media with FFprobe' });
+      try {
+        const probe = await new Promise((resolve, reject) => {
+          execFile(ffprobe.path, ['-v','error','-show_streams','-show_format','-of','json',output.filePath],
+            { encoding: 'utf8', timeout: 30000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => {
+              if (error) return reject(error);
+              try { resolve(JSON.parse(stdout)); } catch (err) { reject(err); }
+            });
+        });
+        validateOutputProbe(probe, params);
+        if (activeProcs.get(id) !== entry) return;
+        activeProcs.delete(id);
+        if (entry.pausedByUser) onEvent({ id, type:'status', status:'paused', message:'Paused by user' });
+        else onEvent({ id, type: 'complete', status: 'completed', ...output });
+      } catch (error) {
+        if (activeProcs.get(id) !== entry) return;
+        activeProcs.delete(id);
+        onEvent({ id, type: 'error', status: 'error', message: 'Final media verification failed (file retained): ' + error.message });
+      }
     } else {
+      activeProcs.delete(id);
       onEvent({ id, type: 'error', status: 'error', message: explainFailure(lastErrorLine || (code === 0 ? 'No verified output file was reported.' : 'yt-dlp exited with code ' + code)) });
     }
   });

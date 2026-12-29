@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { webUrl, sourceBytes, buildMediaFormats, parseProgress, createProgressTracker, transportArgs, explainFailure, encoderCandidates, probeDirectSize } = require('./media-pipeline.cjs');
+const { validateOutputProbe, thumbnailCandidates, webUrl, sourceBytes, buildMediaFormats, parseProgress, createProgressTracker, transportArgs, explainFailure, encoderCandidates, probeDirectSize } = require('./media-pipeline.cjs');
 const MiB = 1024 * 1024;
 const fixture = {
   duration: 60,
@@ -61,7 +61,7 @@ test('unknown-length stream reports measured bytes without invented percent or E
 });
 test('native segmented protocols retained; cap disables external downloader; limits bounded', () => {
   const external = transportArgs({useAria2:true,aria2Path:'aria2c.exe',concurrentFragments:200,retries:100});
-  assert.ok(external.includes('http,https:aria2c.exe')); assert.ok(external.includes('32'));assert.ok(external.some(arg=>arg.includes('-x 16 -s 16')));assert.ok(external.includes('20'));
+  assert.ok(external.includes('http,https:aria2c.exe')); assert.ok(external.includes('32'));assert.ok(external.some(arg=>arg.includes('-x 16 -s 16')));assert.ok(external.includes('20')); assert.ok(external.includes('--abort-on-unavailable-fragments'));
   const capped = transportArgs({useAria2:true,aria2Path:'aria2c.exe',limitRateKBps:100});
   assert.ok(!capped.includes('--downloader')); assert.ok(capped.includes('100K'));
 });
@@ -92,4 +92,23 @@ test('direct HEAD verifies size only on exact requested URL and identity-encoded
   const proxied={formats:[{protocol:'https',url}]};
   await probeDirectSize(url,proxied,'http://proxy.example',fetcher);
   assert.equal(calls,1);
+});
+
+test('thumbnail candidates preserve real metadata, prioritize larger alternatives and reject unsafe URLs', () => {
+  assert.deepEqual(thumbnailCandidates({thumbnail:'https://example.com/main.jpg', thumbnails:[
+    {url:'javascript:alert(1)'}, {url:'https://example.com/small.jpg',width:100,height:50},
+    {url:'https://example.com/large.jpg',width:800,height:400}, {url:'https://example.com/main.jpg'},
+    {url:'https://user:secret@example.com/private.jpg'}]}),
+    ['https://example.com/main.jpg','https://example.com/large.jpg','https://example.com/small.jpg']);
+  assert.deepEqual(thumbnailCandidates({}), []);
+});
+
+test('completion rejects unreadable, missing audio, and substantially shortened media', () => {
+  const params = {resolution:'1080p',streams:[{},{}],expectedDurationSeconds:100};
+  const video = {codec_type:'video'}, audio = {codec_type:'audio'};
+  assert.throws(() => validateOutputProbe({streams:[]}, params), /No playable/);
+  assert.throws(() => validateOutputProbe({streams:[video]}, params), /Missing merged audio/);
+  assert.throws(() => validateOutputProbe({streams:[video,audio],format:{duration:'45.0'}}, params), /Partial media/);
+  assert.doesNotThrow(() => validateOutputProbe({streams:[video,audio],format:{duration:'99.5'}}, params));
+  assert.doesNotThrow(() => validateOutputProbe({streams:[audio]}, {resolution:'Audio Only'}));
 });

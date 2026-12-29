@@ -106,6 +106,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handler);
   }, []);
   const isWindowsConnected = isElectron;
+  const [engineReady, setEngineReady] = useState<boolean | null>(null);
   const [currentVideo, setCurrentVideo] = useState<VideoAnalysisResult | null>(null);
   const [userSpeedMbps, setUserSpeedMbps] = useState<number>(100);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -196,14 +197,15 @@ export default function App() {
       setSettingsLoaded(true);
       api.getHistory().then(setHistory);
 
-      const info = await api.getEngineInfo();
+      const info = await api.getEngineInfo().catch(() => null);
+      setEngineReady(!!(info?.ytdlpVersion && info?.ffmpegVersion && info?.ffprobeVersion));
       const nowTs = new Date().toLocaleTimeString();
       if (info) {
         setAgentLogs(prev => [...prev, {
           id: 'engine-info-' + Date.now(), timestamp: nowTs,
           agentName: 'ScoutAgent', agentRole: 'Recon Specialist',
-          message: `Engine ready — yt-dlp ${info.ytdlpVersion || 'unknown'} (${info.ytdlpBundled ? 'bundled' : 'system'}), ffmpeg ${info.ffmpegBundled ? 'bundled' : 'system'}.`,
-          status: 'success'
+          message: `Engine ${info.ytdlpVersion && info.ffmpegVersion && info.ffprobeVersion ? 'ready' : 'incomplete — check Engine tab'} — yt-dlp ${info.ytdlpVersion || 'unknown'} (${info.ytdlpBundled ? 'bundled' : 'system'}), ffmpeg ${info.ffmpegBundled ? 'bundled' : 'system'}.`,
+          status: info.ytdlpVersion && info.ffmpegVersion && info.ffprobeVersion ? 'success' : 'warning'
         }]);
       } else {
         setAgentLogs(prev => [...prev, {
@@ -454,7 +456,7 @@ export default function App() {
 
     const newTask: DownloadTask = {
       id, videoId: video.id, url: video.url, title: video.title,
-      thumbnailUrl: video.thumbnailUrl, platform: video.platform,
+      thumbnailUrl: video.thumbnailUrl, thumbnailUrls: video.thumbnailUrls, platform: video.platform,
       selectedFormatId: format.formatId, resolution: format.resolution,
       videoCodec: format.videoCodec, audioCodec: format.audioCodec, crf,
       outputFormat,
@@ -475,6 +477,7 @@ export default function App() {
 
     const startParams: DownloadStartTask = {
       id, url: video.url, formatSelector: format.formatId,
+      expectedDurationSeconds: !video.isLive && !smartTools.trimEnabled && !(opts.useSponsorBlock && video.platform === 'YouTube') ? video.durationSeconds || undefined : undefined,
       container: opts.extractAudio ? "mp3" : format.ext, crf, streams: format.streams,
       embedThumbnail: opts.embedThumbnail, embedSubtitles: opts.embedSubtitles,
       extractAudio: opts.extractAudio, useSponsorBlock: opts.useSponsorBlock,
@@ -676,7 +679,7 @@ export default function App() {
                   selectedLanguages={selectedSubLanguages}
                   setSelectedLanguages={setSelectedSubLanguages}
                 />
-                <SmartToolbox tools={smartTools} setTools={setSmartTools} previewThumbnail={currentVideo?.thumbnailUrl} />
+                <SmartToolbox tools={smartTools} setTools={setSmartTools} previewThumbnail={currentVideo?.thumbnailUrl} previewThumbnailAlternatives={currentVideo?.thumbnailUrls} />
                 </section>
                 <section id="batch-downloads" className="studio-section" tabIndex={-1}>
                 <BatchDownloader
@@ -818,8 +821,8 @@ export default function App() {
               <span>yt-dlp + FFmpeg + Auto-Subs + Themes</span>
             </div>
             <div className="flex items-center gap-4">
-              <span className={isWindowsConnected ? 'text-emerald-400 font-semibold' : 'text-slate-400'}>
-                {isWindowsConnected ? '● Desktop Engine Ready' : '○ Browser Preview (no engine)'}
+              <span className={isWindowsConnected && engineReady ? 'text-emerald-400 font-semibold' : isWindowsConnected ? 'text-amber-400' : 'text-slate-400'}>
+                {isWindowsConnected ? engineReady === null ? '○ Checking engine' : engineReady ? '● Desktop Engine Ready' : '○ Engine incomplete — check Engine tab' : '○ Browser Preview (no engine)'}
               </span>
               <span className="text-slate-600">•</span>
               <span>

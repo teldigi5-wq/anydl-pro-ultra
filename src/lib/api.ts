@@ -8,6 +8,7 @@ export interface EngineInfo {
   ffmpegBundled: boolean;
   ffmpegVersion: string | null;
   ffprobePath: string;
+  ffprobeVersion: string | null;
 }
 
 export interface AppSettings {
@@ -43,6 +44,7 @@ export interface DownloadStartTask {
   id: string;
   url: string;
   formatSelector: string;
+  expectedDurationSeconds?: number;
   streams?: { id: string; bytes: number | null; exact: boolean }[];
   container: string;
   crf: number;

@@ -1,3 +1,4 @@
+import { MediaThumbnail } from './MediaThumbnail';
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DownloadTask } from '../types';
@@ -170,7 +171,7 @@ export const DownloadQueue: React.FC<DownloadQueueProps> = ({
                   <div className="flex items-start gap-4">
                     {/* Thumbnail */}
                     <div className="relative w-28 h-[4.5rem] rounded-xl overflow-hidden bg-slate-800 shrink-0 border border-slate-700/60 group">
-                      <img src={task.thumbnailUrl} alt={task.title} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
+                      <MediaThumbnail src={task.thumbnailUrl} alternatives={task.thumbnailUrls} alt={task.title} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
                       <div className="absolute top-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-black/80 text-cyan-300 border border-cyan-500/30 font-mono">
                         {task.resolution}
                       </div>

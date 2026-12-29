@@ -24,6 +24,7 @@ export interface VideoAnalysisResult {
   creatorAvatar?: string;
   durationSeconds: number;
   thumbnailUrl: string;
+  thumbnailUrls?: string[];
   platform: 'YouTube' | 'TikTok' | 'Twitter/X' | 'Instagram' | 'Vimeo' | 'Twitch' | 'Reddit' | 'Custom Stream';
   viewCount?: string;
   uploadDate?: string;
@@ -40,6 +41,7 @@ export interface DownloadTask {
   url: string;
   title: string;
   thumbnailUrl: string;
+  thumbnailUrls?: string[];
   platform: string;
   selectedFormatId: string;
   resolution: Resolution;

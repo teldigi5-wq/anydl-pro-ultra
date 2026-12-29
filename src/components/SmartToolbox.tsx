@@ -1,3 +1,4 @@
+import { MediaThumbnail } from './MediaThumbnail';
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -33,6 +34,7 @@ interface SmartToolboxProps {
   tools: SmartToolsState;
   setTools: (t: SmartToolsState) => void;
   previewThumbnail?: string | null;
+  previewThumbnailAlternatives?: string[];
 }
 
 const TOOL_DEFS: Array<{
@@ -109,7 +111,7 @@ const TOOL_DEFS: Array<{
   }
 ];
 
-export const SmartToolbox: React.FC<SmartToolboxProps> = ({ tools, setTools, previewThumbnail }) => {
+export const SmartToolbox: React.FC<SmartToolboxProps> = ({ tools, setTools, previewThumbnail, previewThumbnailAlternatives }) => {
   const [expanded, setExpanded] = useState(true);
   const [gpuChecked, setGpuChecked] = useState(false);
   const [hasCapableGpu, setHasCapableGpu] = useState(true);
@@ -213,7 +215,7 @@ export const SmartToolbox: React.FC<SmartToolboxProps> = ({ tools, setTools, pre
 
       {tools.watermarkRemove && (
         <WatermarkRegionPicker
-          thumbnail={previewThumbnail}
+          thumbnail={previewThumbnail} thumbnailAlternatives={previewThumbnailAlternatives}
           mode={tools.watermarkMode}
           region={tools.watermarkRegion}
           onModeChange={(m) => setTools({ ...tools, watermarkMode: m })}
@@ -281,6 +283,7 @@ export const SmartToolbox: React.FC<SmartToolboxProps> = ({ tools, setTools, pre
 
 interface WatermarkRegionPickerProps {
   thumbnail?: string | null;
+  thumbnailAlternatives?: string[];
   mode: 'blur' | 'delogo';
   region: WatermarkRegion;
   onModeChange: (m: 'blur' | 'delogo') => void;
@@ -288,7 +291,7 @@ interface WatermarkRegionPickerProps {
 }
 
 const WatermarkRegionPicker: React.FC<WatermarkRegionPickerProps> = ({
-  thumbnail, mode, region, onModeChange, onRegionChange
+  thumbnail, thumbnailAlternatives, mode, region, onModeChange, onRegionChange
 }) => {
   const containerRef = React.useRef<HTMLDivElement>(null);
   const [dragStart, setDragStart] = React.useState<{ x: number; y: number } | null>(null);
@@ -352,7 +355,7 @@ const WatermarkRegionPicker: React.FC<WatermarkRegionPickerProps> = ({
           onMouseLeave={handleMouseUp}
           className="relative w-full aspect-video rounded-xl overflow-hidden border border-slate-700 cursor-crosshair select-none"
         >
-          <img src={thumbnail} alt="preview" className="w-full h-full object-cover pointer-events-none" draggable={false} />
+          <MediaThumbnail src={thumbnail} alternatives={thumbnailAlternatives} alt="preview" className="w-full h-full object-cover pointer-events-none" />
           <div
             className="absolute border-2 border-pink-400 bg-pink-500/20 pointer-events-none"
             style={{

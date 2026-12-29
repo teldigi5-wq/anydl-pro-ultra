@@ -3,7 +3,7 @@
 /**
  * Downloads the real, official Windows binaries this app bundles:
  *   - yt-dlp.exe   (https://github.com/yt-dlp/yt-dlp)
- *   - ffmpeg.exe / ffprobe.exe  (https://github.com/BtbN/FFmpeg-Builds)
+ *   - ffmpeg.exe / ffprobe.exe  (https://github.com/GyanD/codexffmpeg)
  *
  * Run once before packaging: `npm run fetch-bin`
  * electron-builder's `extraResources` config then bundles resources/bin/*
@@ -15,14 +15,10 @@ const { pipeline, Transform } = require('node:stream');
 const binaryLock = require('../security/windows-binary-lock.json');
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const os = require('node:os');
+const { extractPayload, verifyBundle } = require('./binary-bundle.cjs');
 
 const OUT_DIR = path.join(__dirname, '..', 'resources', 'bin');
-const YTDLP_URL = binaryLock.ytDlp.url;
-const FFMPEG_ZIP_URL = binaryLock.ffmpeg.url;
-const REALESRGAN_ZIP_URL = binaryLock.realEsrgan.url;
-const ARIA2_ZIP_URL = binaryLock.aria2.url;
-
 // A build never executes a downloaded release file without checking that its
 // content matches a reviewed, immutable SHA-256 in security/windows-binary-lock.json.
 const MAX_DOWNLOAD_BYTES = 350 * 1024 * 1024;
@@ -93,65 +89,28 @@ async function downloadVerified(asset, dest) {
 }
 
 async function main() {
-  fs.mkdirSync(OUT_DIR, { recursive: true });
-
-  console.log('[fetch-bin] Downloading yt-dlp.exe ...');
-  await downloadVerified(binaryLock.ytDlp, path.join(OUT_DIR, 'yt-dlp.exe'));
-  console.log('[fetch-bin] yt-dlp.exe OK');
-
-  console.log('[fetch-bin] Downloading ffmpeg (BtbN build) ...');
-  const zipPath = path.join(OUT_DIR, 'ffmpeg.zip');
-  await downloadVerified(binaryLock.ffmpeg, zipPath);
-
-  console.log('[fetch-bin] Extracting ffmpeg.exe / ffprobe.exe ...');
-  // Use the `unzip` CLI on the build machine (present on GitHub Actions
-  // windows/linux/macOS runners); falls back to PowerShell Expand-Archive.
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'anydl-bundle-'));
+  const payload = path.join(stage, 'payload');
+  fs.mkdirSync(payload);
   try {
-    execFileSync('unzip', ['-o', '-j', zipPath, '*/bin/ffmpeg.exe', '*/bin/ffprobe.exe', '-d', OUT_DIR], { stdio: 'inherit' });
-  } catch {
-    execFileSync('powershell', ['-Command',
-      `Expand-Archive -Force '${zipPath}' '${OUT_DIR}\\_ffmpeg_tmp'; ` +
-      `Get-ChildItem -Recurse '${OUT_DIR}\\_ffmpeg_tmp' -Include ffmpeg.exe,ffprobe.exe | Move-Item -Destination '${OUT_DIR}' -Force; ` +
-      `Remove-Item -Recurse -Force '${OUT_DIR}\\_ffmpeg_tmp'`
-    ], { stdio: 'inherit' });
+    await downloadVerified(binaryLock.ytDlp, path.join(payload, 'yt-dlp.exe'));
+    const ffmpegZip = path.join(stage, 'ffmpeg.zip');
+    await downloadVerified(binaryLock.ffmpeg, ffmpegZip);
+    await extractPayload(ffmpegZip, path.join(stage, 'ffmpeg'), payload, 'ffmpeg');
+    const esrganZip = path.join(stage, 'realesrgan.zip');
+    await downloadVerified(binaryLock.realEsrgan, esrganZip);
+    await extractPayload(esrganZip, path.join(stage, 'realesrgan'), payload, 'realesrgan');
+    const aria2Zip = path.join(stage, 'aria2.zip');
+    await downloadVerified(binaryLock.aria2, aria2Zip);
+    await extractPayload(aria2Zip, path.join(stage, 'aria2'), payload, 'aria2');
+    verifyBundle(payload);
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    fs.cpSync(payload, OUT_DIR, { recursive: true, force: true });
+    verifyBundle(OUT_DIR);
+    console.log('[fetch-bin] Verified all required binaries and model files in', OUT_DIR);
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
   }
-  fs.unlinkSync(zipPath);
-
-  console.log('[fetch-bin] Downloading Real-ESRGAN (AI upscaler) ...');
-  const esrganDir = path.join(OUT_DIR, 'realesrgan');
-  fs.mkdirSync(esrganDir, { recursive: true });
-  const esrganZip = path.join(OUT_DIR, 'realesrgan.zip');
-  await downloadVerified(binaryLock.realEsrgan, esrganZip);
-  try {
-    execFileSync('unzip', ['-o', '-j', esrganZip,
-      'realesrgan-ncnn-vulkan.exe', 'vcomp140.dll', 'vcomp140d.dll',
-      '-d', esrganDir], { stdio: 'inherit' });
-    execFileSync('unzip', ['-o', esrganZip, 'models/*', '-d', esrganDir], { stdio: 'inherit' });
-    // The zip stores models/ inside no subfolder, so it lands at esrganDir/models directly.
-  } catch {
-    execFileSync('powershell', ['-Command',
-      `Expand-Archive -Force '${esrganZip}' '${esrganDir}'`
-    ], { stdio: 'inherit' });
-  }
-  fs.unlinkSync(esrganZip);
-  console.log('[fetch-bin] Real-ESRGAN OK');
-
-  console.log('[fetch-bin] Downloading aria2c (multi-connection downloader) ...');
-  const aria2Zip = path.join(OUT_DIR, 'aria2.zip');
-  await downloadVerified(binaryLock.aria2, aria2Zip);
-  try {
-    execFileSync('unzip', ['-o', '-j', aria2Zip, '*/aria2c.exe', '-d', OUT_DIR], { stdio: 'inherit' });
-  } catch {
-    execFileSync('powershell', ['-Command',
-      `Expand-Archive -Force '${aria2Zip}' '${OUT_DIR}\\_aria2_tmp'; ` +
-      `Get-ChildItem -Recurse '${OUT_DIR}\\_aria2_tmp' -Include aria2c.exe | Move-Item -Destination '${OUT_DIR}' -Force; ` +
-      `Remove-Item -Recurse -Force '${OUT_DIR}\\_aria2_tmp'`
-    ], { stdio: 'inherit' });
-  }
-  fs.unlinkSync(aria2Zip);
-  console.log('[fetch-bin] aria2c OK');
-
-  console.log('[fetch-bin] Done. Binaries in', OUT_DIR);
 }
 
 main().catch((e) => {

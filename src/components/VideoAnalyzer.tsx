@@ -1,3 +1,4 @@
+import { MediaThumbnail } from './MediaThumbnail';
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { VideoAnalysisResult, VideoFormatOption } from '../types';
@@ -222,8 +223,9 @@ export const VideoAnalyzer: React.FC<VideoAnalyzerProps> = ({
               className="rounded-3xl bg-slate-900/80 border border-slate-800 overflow-hidden shadow-2xl card-3d-hover glass-tilt"
             >
               <div className="relative aspect-video w-full overflow-hidden bg-black group">
-                <img
+                <MediaThumbnail
                   src={activeVideo.thumbnailUrl}
+                  alternatives={activeVideo.thumbnailUrls}
                   alt={activeVideo.title}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                 />
