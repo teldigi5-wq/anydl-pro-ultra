@@ -3,11 +3,11 @@ import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import { Navbar } from './components/Navbar';
 import { VideoAnalyzer } from './components/VideoAnalyzer';
 import { BuiltInBrowser } from './components/BuiltInBrowser';
-import { AgentsHub } from './components/AgentsHub';
 import { WindowsBridgeModal } from './components/WindowsBridgeModal';
 import { DownloadQueue } from './components/DownloadQueue';
 import { CommandPalette } from './components/CommandPalette';
 import { selectQueuedTasks } from './lib/transferModel';
+import { RECOVERY_KEY, encodeRecovery, decodeRecovery } from './lib/queueRecovery';
 import { SystemDashboard } from './components/SystemDashboard';
 import { SpeedBoosterPanel } from './components/SpeedBoosterPanel';
 import { BatchDownloader } from './components/BatchDownloader';
@@ -21,12 +21,12 @@ import { SettingsPanel } from './components/SettingsPanel';
 import { AppTab } from './components/Navbar';
 import {
   VideoAnalysisResult, VideoFormatOption, DownloadTask,
-  AgentLog, SystemStats, BatchDownloadItem, SpeedProfile
+  SystemStats, BatchDownloadItem, SpeedProfile
 } from './types';
 import { calculateEstimatedSizeMB, calculateETASeconds } from './utils/qualityEngine';
 import { detectSubtitlesForPlatform } from './utils/subtitleEngine';
 import { applyTheme, loadSavedTheme, ThemeId } from './themes/themeSystem';
-import { api, isElectron, DownloadEvent, DownloadStartTask, type AiProvider } from './lib/api';
+import { api, isElectron, DownloadEvent, DownloadStartTask } from './lib/api';
 
 const DEFAULT_SPEED_PROFILE: SpeedProfile = {
   name: 'Turbo', concurrentFragments: 8, bufferSize: 4096, retries: 8,
@@ -45,37 +45,6 @@ function parseEtaToSeconds(eta: string | null | undefined): number {
   if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
   if (parts.length === 2) return parts[0] * 60 + parts[1];
   return parts[0] || 0;
-}
-
-function agentForLog(message: string): { agentName: AgentLog['agentName']; agentRole: string } {
-  if (/sponsorblock|\[SponsorBlock\]/i.test(message)) {
-    return { agentName: 'SponsorHunter', agentRole: 'SponsorBlock Segment Remover' };
-  }
-  if (/delogo|boxblur|filter_complex|watermark/i.test(message)) {
-    return { agentName: 'WatermarkWiper', agentRole: 'Region Blur / Delogo Filter' };
-  }
-  if (/upscale|realesrgan|real-esrgan/i.test(message)) {
-    return { agentName: 'UpscaleEngine', agentRole: 'Real-ESRGAN Neural Upscaler' };
-  }
-  if (/\[EmbedSubtitle\]|\[SubtitlesConvertor\]|subtitle/i.test(message)) {
-    return { agentName: 'SubtitleSync', agentRole: 'Subtitle Fetch & Embed' };
-  }
-  if (/thumbnail|EmbedThumbnail|convert-thumbnails/i.test(message)) {
-    return { agentName: 'ThumbnailArtist', agentRole: 'Thumbnail & Metadata Tagger' };
-  }
-  if (/\[Merger\]|\[ffmpeg\]|\[VideoConvertor\]|\[Metadata\]|CRF|postprocessor/i.test(message)) {
-    return { agentName: 'CodecMaster', agentRole: 'CRF & Merge Engine' };
-  }
-  if (/\[download\]/i.test(message)) {
-    return { agentName: 'SpeedDaemon', agentRole: 'Network Accelerator' };
-  }
-  if (/proxy|--proxy/i.test(message)) {
-    return { agentName: 'ProxyPilot', agentRole: 'Proxy / VPN Router' };
-  }
-  if (/retry|error|429/i.test(message)) {
-    return { agentName: 'ProxyGuard', agentRole: 'Reliability & Retry Watcher' };
-  }
-  return { agentName: 'ScoutAgent', agentRole: 'Recon Specialist' };
 }
 
 export default function App() {
@@ -146,25 +115,39 @@ export default function App() {
   // Real system stats, pushed from the Electron main process every 2s
   const [systemStats, setSystemStats] = useState<SystemStats>(EMPTY_STATS);
 
-  // Tasks — starts empty. Every task here maps to a real yt-dlp child process.
-  const [tasks, setTasks] = useState<DownloadTask[]>([]);
-  const taskParamsRef = useRef<Map<string, DownloadStartTask>>(new Map());
+  // Recover unfinished transfers without auto-starting any network activity.
+  const [recovered] = useState(() => {
+    if (!isElectron) return [];
+    try { return decodeRecovery(localStorage.getItem(RECOVERY_KEY)); } catch { return []; }
+  });
+  const [tasks, setTasks] = useState<DownloadTask[]>(() => recovered.map(row => row.task));
+  const taskParamsRef = useRef<Map<string, DownloadStartTask>>(new Map(recovered.map(row => [row.task.id, row.params])));
+  const savedSnapshotRef = useRef('');
+  const warnedRecoveryRef = useRef(false);
+  useEffect(() => {
+    if (!isElectron || !settingsLoaded) return;
+    try {
+      const snapshot = encodeRecovery(tasks, taskParamsRef.current);
+      if (snapshot !== savedSnapshotRef.current) {
+        localStorage.setItem(RECOVERY_KEY, snapshot);
+        savedSnapshotRef.current = snapshot;
+      }
+      warnedRecoveryRef.current = false;
+    } catch {
+      if (!warnedRecoveryRef.current) {
+        warnedRecoveryRef.current = true;
+        addToast('Could not save download recovery data. Keep the app open until transfers finish.', 'error');
+      }
+    }
+  }, [tasks, settingsLoaded, addToast]);
   const promotedIdsRef = useRef<Set<string>>(new Set());
   const speedHistoryRef = useRef<Map<string, number[]>>(new Map());
   const [globalLimitRateKBps, setGlobalLimitRateKBpsState] = useState(0);
   const [proxyEnabled, setProxyEnabledState] = useState(false);
   const [useAria2, setUseAria2State] = useState(true);
-  const [aiProvider, setAiProviderState] = useState<AiProvider>('groq');
-  const [ollamaModel, setOllamaModelState] = useState('');
-  const [lmStudioModel, setLmStudioModelState] = useState('');
-  const [groqApiKey, setGroqApiKeyState] = useState('');
-  const [openrouterApiKey, setOpenrouterApiKeyState] = useState('');
-  const [anthropicApiKey, setAnthropicApiKeyState] = useState('');
-  const [configuredAiKeys, setConfiguredAiKeys] = useState({groqApiKey: false, openrouterApiKey: false, anthropicApiKey: false});
   const [disableHardwareAcceleration, setDisableHardwareAccelerationState] = useState(false);
   const [proxyUrl, setProxyUrlState] = useState('');
 
-  const [agentLogs, setAgentLogs] = useState<AgentLog[]>([]);
 
   // -------------------------------------------------------------------
   // Load persisted settings + engine info once on boot
@@ -186,39 +169,22 @@ export default function App() {
         setGlobalLimitRateKBpsState(settings.globalLimitRateKBps || 0);
         setProxyEnabledState(!!settings.proxyEnabled);
         setUseAria2State(settings.useAria2 !== false);
-        setAiProviderState(['groq','anthropic','openrouter','ollama','lmstudio'].includes(settings.aiProvider) ? settings.aiProvider : 'groq');
-        setOllamaModelState(settings.ollamaModel || '');
-        setLmStudioModelState(settings.lmStudioModel || '');
-        // The settings IPC intentionally never returns saved provider API keys.
-        setGroqApiKeyState('');
-        setOpenrouterApiKeyState('');
-        setAnthropicApiKeyState('');
-        setConfiguredAiKeys({groqApiKey: !!settings.groqApiKeyConfigured, openrouterApiKey: !!settings.openrouterApiKeyConfigured, anthropicApiKey: !!settings.anthropicApiKeyConfigured});
         setDisableHardwareAccelerationState(!!settings.disableHardwareAcceleration);
         setProxyUrlState(settings.proxyUrl || '');
         if (settings.smartTools) setSmartTools({ ...DEFAULT_SMART_TOOLS, ...settings.smartTools });
       }
+      // Reconcile a transfer completed just before a crash using native history.
+      try {
+        const entries = await api.getHistory();
+        setHistory(entries);
+        const completed = new Set(entries.map(entry => entry.id));
+        setTasks(prev => prev.filter(task => !completed.has(task.id)));
+        for (const id of completed) taskParamsRef.current.delete(id);
+      } catch { /* keep recovery entries paused if history is unavailable */ }
       setSettingsLoaded(true);
-      api.getHistory().then(setHistory);
 
       const info = await api.getEngineInfo().catch(() => null);
       setEngineReady(!!(info?.ytdlpVersion && info?.ffmpegVersion && info?.ffprobeVersion));
-      const nowTs = new Date().toLocaleTimeString();
-      if (info) {
-        setAgentLogs(prev => [...prev, {
-          id: 'engine-info-' + Date.now(), timestamp: nowTs,
-          agentName: 'ScoutAgent', agentRole: 'Recon Specialist',
-          message: `Engine ${info.ytdlpVersion && info.ffmpegVersion && info.ffprobeVersion ? 'ready' : 'incomplete — check Engine tab'} — yt-dlp ${info.ytdlpVersion || 'unknown'} (${info.ytdlpBundled ? 'bundled' : 'system'}), ffmpeg ${info.ffmpegBundled ? 'bundled' : 'system'}.`,
-          status: info.ytdlpVersion && info.ffmpegVersion && info.ffprobeVersion ? 'success' : 'warning'
-        }]);
-      } else {
-        setAgentLogs(prev => [...prev, {
-          id: 'no-engine-' + Date.now(), timestamp: nowTs,
-          agentName: 'ScoutAgent', agentRole: 'Recon Specialist',
-          message: 'Running in browser preview mode — install the desktop app for real downloads.',
-          status: 'warning'
-        }]);
-      }
     })();
   }, []);
 
@@ -241,7 +207,6 @@ export default function App() {
   // -------------------------------------------------------------------
   const pendingProgressRef = useRef<Map<string, DownloadEvent>>(new Map());
   const pendingLogsRef = useRef<Map<string, string[]>>(new Map());
-  const pendingAgentLogsRef = useRef<AgentLog[]>([]);
   const immediateEventsRef = useRef<DownloadEvent[]>([]);
 
   useEffect(() => {
@@ -255,11 +220,6 @@ export default function App() {
       pendingLogsRef.current = new Map();
       immediateEventsRef.current = [];
 
-      if (pendingAgentLogsRef.current.length) {
-        const batch = pendingAgentLogsRef.current;
-        pendingAgentLogsRef.current = [];
-        setAgentLogs(prev => [...prev.slice(-80), ...batch].slice(-80));
-      }
 
       setTasks(prev => prev.map(task => {
         let next = task;
@@ -291,12 +251,8 @@ export default function App() {
           else if (evt.type === 'complete') {
             if (notifications) addToast(`Download complete: ${next.title.slice(0, 40)}`, 'success');
             next = { ...next, status: 'completed', progressPercent: 100, progressUnknown: false, finalSizeMB: evt.finalSizeMB, outputFormat: evt.filePath?.split('.').pop() || next.outputFormat, totalSizeMB: evt.finalSizeMB ?? next.totalSizeMB, downloadedMB: evt.finalSizeMB ?? next.downloadedMB, sizeKind: evt.finalSizeMB != null ? 'final' : next.sizeKind, downloadSpeedMbps: 0, filePath: evt.filePath, completedAt: new Date() };
+            taskParamsRef.current.delete(task.id);
             api.getHistory().then(setHistory);
-            setAgentLogs(prev => [...prev.slice(-80), {
-              id: 'history-' + Date.now(), timestamp: new Date().toLocaleTimeString(),
-              agentName: 'HistoryKeeper', agentRole: 'Download History Archivist',
-              message: `Archived "${next.title.slice(0, 50)}" to persistent history.`, status: 'success'
-            }]);
           } else if (evt.type === 'error') {
             if (notifications) addToast(`Download failed: ${next.title.slice(0, 40)}`, 'error');
             next = { ...next, status: 'error', errorMessage: evt.message };
@@ -310,12 +266,6 @@ export default function App() {
 
     const unsubscribe = api.onDownloadEvent((evt: DownloadEvent) => {
       if (evt.type === 'log' && evt.message) {
-        const { agentName, agentRole } = agentForLog(evt.message);
-        pendingAgentLogsRef.current.push({
-          id: `log-${evt.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          timestamp: new Date().toLocaleTimeString(),
-          agentName, agentRole, message: evt.message, status: 'info'
-        });
         const arr = pendingLogsRef.current.get(evt.id) || [];
         arr.push(evt.message);
         pendingLogsRef.current.set(evt.id, arr);
@@ -358,7 +308,6 @@ export default function App() {
       }
       if (e.ctrlKey && e.key === '1') { e.preventDefault(); setActiveTab('analyzer'); }
       if (e.ctrlKey && e.key === '2') { e.preventDefault(); setActiveTab('browser'); }
-      if (e.ctrlKey && e.key === '3') { e.preventDefault(); setActiveTab('agents'); }
       if (e.ctrlKey && e.key === '4') { e.preventDefault(); setActiveTab('bridge'); }
       if (e.ctrlKey && e.key === '5') { e.preventDefault(); setActiveTab('settings'); }
     };
@@ -374,11 +323,6 @@ export default function App() {
   useEffect(() => {
     const unsubscribe = api.onClipboardUrl(async (url) => {
       if (!clipboardWatch) return;
-      setAgentLogs(prev => [...prev.slice(-80), {
-        id: 'clip-' + Date.now(), timestamp: new Date().toLocaleTimeString(),
-        agentName: 'ClipboardWatcher', agentRole: 'Background Link Detector',
-        message: `Detected new clipboard link: ${url.slice(0, 60)}`, status: 'action'
-      }]);
       addToast('Clipboard watch: analyzing new link...', 'info');
       const res = await api.analyzeUrl(url);
       if (res.ok) {
@@ -399,15 +343,11 @@ export default function App() {
   // the next queued task — highest priority first — and actually start it.
   // -------------------------------------------------------------------
   useEffect(() => {
+    if (!settingsLoaded) return;
     const toPromote = selectQueuedTasks(tasks, maxConcurrent, promotedIdsRef.current);
     if (toPromote.length === 0) return;
 
     toPromote.forEach(t => promotedIdsRef.current.add(t.id));
-    setAgentLogs(prev => [...prev.slice(-80), ...toPromote.map(t => ({
-      id: 'queue-' + t.id + '-' + Date.now(), timestamp: new Date().toLocaleTimeString(),
-      agentName: 'QueueGuard' as const, agentRole: 'Concurrency Queue Manager',
-      message: `Promoted "${t.title.slice(0, 40)}" from queue — slot freed up.`, status: 'action' as const
-    }))]);
     setTasks(prev => prev.map(t => toPromote.some(p => p.id === t.id) ? { ...t, status: 'downloading' } : t));
     toPromote.forEach(t => {
       const params = taskParamsRef.current.get(t.id);
@@ -419,7 +359,7 @@ export default function App() {
       if (!params) { fail(); return; }
       api.startDownload(params).then(res => { if (!res.ok) fail(); }).catch(fail);
     });
-  }, [tasks, maxConcurrent, addToast]);
+  }, [tasks, maxConcurrent, addToast, settingsLoaded]);
 
   const getEffectiveOptions = useCallback(() => ({
     embedThumbnail: true,
@@ -439,10 +379,10 @@ export default function App() {
     video: VideoAnalysisResult;
     format: VideoFormatOption;
     crf: number;
-    overrides?: Partial<{embedThumbnail: boolean; embedSubtitles: boolean; useSponsorBlock: boolean; extractAudio: boolean}>;
-    requestedLanguages?: string[];
+    overrides?: {embedThumbnail: boolean; embedSubtitles: boolean; useSponsorBlock: boolean; extractAudio: boolean};
   }) => {
-    const opts = { ...getEffectiveOptions(), ...params.overrides };
+    if (taskParamsRef.current.size >= 500) { addToast('Queue limit reached. Remove finished transfers before adding more.', 'error'); return; }
+    const opts = { ...getEffectiveOptions(), extractAudio: params.format.resolution === 'Audio Only', ...params.overrides };
     const { video, format, crf } = params;
     const id = 'task-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
 
@@ -452,10 +392,9 @@ export default function App() {
     // 'all' is now only ever present if the user explicitly picked it in Subtitle
     // Studio — requesting every language in one go is what triggers YouTube's
     // 429 rate limit, so even then we cap it rather than blindly requesting ~140.
-    const languages = params.requestedLanguages?.length ? params.requestedLanguages : selectedSubLanguages;
-    const subLangs = languages.includes('all')
+    const subLangs = selectedSubLanguages.includes('all')
       ? ['en.*', 'all']
-      : languages.slice(0, 5).map(l => `${l}.*`);
+      : selectedSubLanguages.slice(0, 5).map(l => `${l}.*`);
 
     const outputFormat: DownloadTask['outputFormat'] = opts.extractAudio ? 'mp3' : (format.ext || 'source');
 
@@ -525,8 +464,9 @@ export default function App() {
   const handleBatchDownload = useCallback(() => {
     const ready = batchItems.filter(i => i.status === 'ready' && i.video);
     ready.forEach(item => {
-      if (item.video) {
-        handleStartDownload({ video: item.video, format: item.video.availableFormats[0], crf: 20 });
+      if (item.video?.availableFormats.length) {
+        const format = item.video.availableFormats.find(f => f.resolution !== 'Audio Only') || item.video.availableFormats[0];
+        handleStartDownload({ video: item.video, format, crf: 20 });
       }
     });
     setBatchItems(prev => prev.filter(i => i.status !== 'ready'));
@@ -536,7 +476,7 @@ export default function App() {
 
   const handleTogglePause = useCallback(async (id: string) => {
     const task = tasks.find(t => t.id === id);
-    if (!task) return;
+    if (!task || !settingsLoaded) return;
     if (task.status === 'downloading' || task.status === 'merging') {
       try {
         const result = await api.pauseDownload(id);
@@ -549,7 +489,7 @@ export default function App() {
       promotedIdsRef.current.delete(id);
       setTasks(prev => prev.map(t => t.id === id ? { ...t, status: 'queued', errorMessage: undefined, downloadSpeedMbps: 0 } : t));
     }
-  }, [tasks, addToast]);
+  }, [tasks, addToast, settingsLoaded]);
 
   const handleRetryWithUpdate = useCallback(async (task: DownloadTask) => {
     if (!taskParamsRef.current.has(task.id)) { addToast('Original transfer parameters unavailable.', 'error'); return; }
@@ -597,12 +537,6 @@ export default function App() {
   const setGlobalLimitRateKBps = useCallback((n: number) => { setGlobalLimitRateKBpsState(n); api.setSetting('globalLimitRateKBps', n); }, []);
   const setProxyEnabled = useCallback((v: boolean) => { setProxyEnabledState(v); api.setSetting('proxyEnabled', v); }, []);
   const setUseAria2 = useCallback((v: boolean) => { setUseAria2State(v); api.setSetting('useAria2', v); }, []);
-  const setAiProvider = useCallback((v: AiProvider) => { setAiProviderState(v); api.setSetting('aiProvider', v); }, []);
-  const setOllamaModel = useCallback((v: string) => { setOllamaModelState(v); api.setSetting('ollamaModel', v); }, []);
-  const setLmStudioModel = useCallback((v: string) => { setLmStudioModelState(v); api.setSetting('lmStudioModel', v); }, []);
-  const setGroqApiKey = useCallback((v: string) => { setGroqApiKeyState(v); setConfiguredAiKeys(p => ({...p, groqApiKey: !!v})); api.setSetting('groqApiKey', v); }, []);
-  const setOpenrouterApiKey = useCallback((v: string) => { setOpenrouterApiKeyState(v); setConfiguredAiKeys(p => ({...p, openrouterApiKey: !!v})); api.setSetting('openrouterApiKey', v); }, []);
-  const setAnthropicApiKey = useCallback((v: string) => { setAnthropicApiKeyState(v); setConfiguredAiKeys(p => ({...p, anthropicApiKey: !!v})); api.setSetting('anthropicApiKey', v); }, []);
   const setDisableHardwareAcceleration = useCallback((v: boolean) => { setDisableHardwareAccelerationState(v); api.setSetting('disableHardwareAcceleration', v); }, []);
   const setProxyUrl = useCallback((v: string) => { setProxyUrlState(v); api.setSetting('proxyUrl', v); }, []);
 
@@ -623,7 +557,6 @@ export default function App() {
         { label: 'Batch downloads', description: 'Analyze multiple URLs', run: () => goToSection('batch-downloads') },
         { label: 'Media tools', description: 'Speed, subtitles and processing', run: () => goToSection('media-tools') },
         { label: 'Browser', description: 'Open embedded browser', run: () => setActiveTab('browser') },
-        { label: 'AI agents', description: 'Open AI workspace', run: () => setActiveTab('agents') },
         { label: 'Desktop engine', description: 'Inspect native integration', run: () => setActiveTab('bridge') },
         { label: 'Settings', description: 'Themes, folders and preferences', run: () => setActiveTab('settings') }
       ]} />
@@ -722,34 +655,6 @@ export default function App() {
               </motion.div>
             )}
 
-            {activeTab === 'agents' && (
-              <motion.div
-                key="agents"
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                transition={{ duration: 0.3 }}
-              >
-                <AgentsHub
-                  logs={agentLogs}
-                  onAddLog={(log) => setAgentLogs(prev => [...prev, log])}
-                  onSelectVideoForAnalysis={(video) => {
-                    setCurrentVideo(video);
-                    setActiveTab('analyzer');
-                  }}
-                  onStartAgentDownload={(video, chosenCrf, resolutionHint, audioOnly, subtitleLanguages) => {
-                    setCurrentVideo(video);
-                    const matches = video.availableFormats.filter(f => f.resolution !== 'Audio Only');
-                    const matched = audioOnly ? video.availableFormats.find(f => f.resolution === 'Audio Only')
-                      : resolutionHint ? matches.find(f => f.resolution.startsWith(resolutionHint)) || matches.find(f => Number.parseInt(f.resolution) <= Number(resolutionHint)) : null;
-                    const format = matched || matches[0] || video.availableFormats[0];
-                    if (!format) {addToast('No usable formats found.', 'error'); return;}
-                    handleStartDownload({ video, format, crf: chosenCrf, overrides: {extractAudio: !!audioOnly, ...(subtitleLanguages?.length ? {embedSubtitles:true} : {})}, requestedLanguages:subtitleLanguages });
-                  }}
-                />
-              </motion.div>
-            )}
-
             {activeTab === 'bridge' && (
               <motion.div
                 key="bridge"
@@ -801,19 +706,6 @@ export default function App() {
                   setProxyUrl={setProxyUrl}
                   useAria2={useAria2}
                   setUseAria2={setUseAria2}
-                  aiProvider={aiProvider}
-                  ollamaModel={ollamaModel} setOllamaModel={setOllamaModel}
-                  lmStudioModel={lmStudioModel} setLmStudioModel={setLmStudioModel}
-                  setAiProvider={setAiProvider}
-                  groqApiKey={groqApiKey}
-                  groqApiKeyConfigured={configuredAiKeys.groqApiKey}
-                  setGroqApiKey={setGroqApiKey}
-                  openrouterApiKey={openrouterApiKey}
-                  openrouterApiKeyConfigured={configuredAiKeys.openrouterApiKey}
-                  setOpenrouterApiKey={setOpenrouterApiKey}
-                  anthropicApiKey={anthropicApiKey}
-                  anthropicApiKeyConfigured={configuredAiKeys.anthropicApiKey}
-                  setAnthropicApiKey={setAnthropicApiKey}
                   disableHardwareAcceleration={disableHardwareAcceleration}
                   setDisableHardwareAcceleration={setDisableHardwareAcceleration}
                 />

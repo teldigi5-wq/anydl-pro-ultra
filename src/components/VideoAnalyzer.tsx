@@ -44,16 +44,6 @@ export const VideoAnalyzer: React.FC<VideoAnalyzerProps> = ({
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [copiedSyntax, setCopiedSyntax] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
-  const [summaryBusy,setSummaryBusy] = useState(false);
-  const [summary,setSummary] = useState<{id:string; text:string; truncated?:boolean; error?:boolean}|null>(null);
-  const summarize = async (video: VideoAnalysisResult) => {
-    setSummaryBusy(true); setSummary(null);
-    try {
-      const result = await api.aiSummarizeVideo(video.url,video.title);
-      setSummary(result.ok ? {id:video.id,text:result.data.summary,truncated:result.data.truncated} : {id:video.id,text:result.error,error:true});
-    } catch {setSummary({id:video.id,text:'Summary failed. Check the AI configuration.',error:true});}
-    finally {setSummaryBusy(false);}
-  };
   const [isDragging, setIsDragging] = useState(false);
   const tilt = useTilt3D(8);
 
@@ -300,10 +290,6 @@ export const VideoAnalyzer: React.FC<VideoAnalyzerProps> = ({
                   </div>
                 </div>
 
-                {isElectron && <div className="rounded-xl border border-slate-700 p-3 space-y-2">
-                  <button type="button" disabled={summaryBusy} onClick={()=>summarize(activeVideo)} className="text-xs flex items-center gap-2 font-bold text-cyan-300 disabled:opacity-50"><Sparkles size={14}/>{summaryBusy ? 'Fetching captions and summarizing…' : 'Summarize from real captions'}</button>
-                  {summary?.id === activeVideo.id && <div role="status" className={`text-xs leading-relaxed ${summary.error ? 'text-amber-300' : 'text-slate-300'}`}>{summary.text}{summary.truncated && <p className="mt-1 text-slate-500">Summary covers only the initial caption excerpt.</p>}</div>}
-                </div>}
                 <div className="pt-2">
                   <div className="flex justify-between items-center text-xs text-slate-400 mb-2 font-mono">
                     <span className="flex items-center gap-1.5 text-cyan-400 font-semibold">

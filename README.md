@@ -11,21 +11,11 @@
 
 </div>
 
-## Studio 7.2 — local AI and media tools
+## Studio 7.2 — focused media tools
 
-- Local AI providers: Ollama and LM Studio, using their default IPv4 loopback endpoints. No cloud fallback or API key is required for these local adapters.
-- Discover installed models, choose a model, and test the connection in Settings. Local inference powers natural-language download commands, caption summaries, subtitle translation and other existing AI tools. Internet access may still be needed to obtain the source media/captions.
-- Subtitle translation preserves every SRT cue number and timestamp, processes bounded chunks, validates the result and creates a separate file alongside the selected original. Translation quality depends on the selected model.
-- AI download commands honor audio-only and subtitle language requests; model-generated download URLs must come from the user's instruction.
-- Select 2× or 4× Real-ESRGAN output; the native 4× model is used for both, with Lanczos downsampling for 2×. Output dimensions, duration and audio tracks are checked before publishing; the original is retained. Large inputs are rejected when intermediate dimensions exceed the safety limit. GPU speed and quality are hardware/source dependent.
-
-### Set up local AI
-
-**Ollama:** Install from [ollama.com](https://ollama.com/), then pull an appropriate local model (e.g. `ollama pull qwen2.5:3b`). Start Ollama if it is not already running. In AnyDL Settings choose Ollama, discover models, select your installed model and test. The default endpoint is `http://127.0.0.1:11434`. Enable Ollama's local-only mode if you require offline inference.
-
-**LM Studio:** Install from [lmstudio.ai](https://lmstudio.ai/), download/load a local model, then start the local server on port 1234, bound to loopback with authentication disabled. Choose LM Studio in AnyDL, discover models and test the connection. Keep this server private to your own machine.
-
-Model downloads are not bundled. Smaller quantized models are recommended on 6 GB GPUs; actual VRAM needs vary. The adapters support the default local ports, not arbitrary remote servers. Local server fixtures verify protocol behavior, not real model inference or GPU performance.
+- Removed language-model agents, provider connections and AI API settings. No language model or paid AI API is needed.
+- Unfinished transfers are saved locally and restored paused after restart. Resume explicitly to reuse existing partial files when the server and original download folder permit it. Completed entries reconcile against native history; saved recovery URLs remain on the local machine.
+- Select 2× or 4× Real-ESRGAN output; the native 4× model is used for both, with Lanczos downsampling for 2×. Output dimensions, duration and audio tracks are checked before publishing; the original is retained. GPU speed and quality depend on hardware and source.
 
 ## Media engine 7.1
 
@@ -59,7 +49,7 @@ AnyDL combines a React desktop UI with an Electron main process that invokes **r
 | Native shell | Electron 44, isolated/sandboxed renderer, preload bridge |
 | Download engine | Local yt-dlp process; structured metadata and progress parsing |
 | Media processing | FFmpeg and optional native tooling |
-| Configuration | Electron user-data settings; OS-backed encryption for supported AI credentials |
+| Configuration | Electron user-data settings; legacy AI credentials remain encrypted during migration |
 | Windows distribution | electron-builder / NSIS (x64) |
 | CI | Node security tests, TypeScript, Vite build, dependency audit, Windows renderer smoke and installer packaging |
 
@@ -191,7 +181,7 @@ Some UI development fixtures exist (for example, [src/data/mockVideos.ts](src/da
 ## Roadmap
 
 - [x] yt-dlp and FFmpeg engine with live progress, a Windows installer, an audited Electron boundary
-- [x] Encrypted AI credentials and Groq and Anthropic agent integrations
+- [x] Remove optional language-model providers and retain legacy credential protection
 - [ ] Code-signed Windows releases with documented auto-update and rollback
 - [ ] Clean-machine install and uninstall verification and feature-by-feature download tests
 - [ ] Complete migration to the OS credential vault

@@ -4,9 +4,6 @@ const path = require('path');
 const fs = require('fs');
 const store = require('./store.cjs');
 const engine = require('./engine.cjs');
-const aiAgent = require('./aiAgent.cjs');
-const { isLocalProvider, localClient } = require('./local-ai.cjs');
-const subtitleGrant = require('./subtitle-ai.cjs').createSubtitleGrant();
 const { isLocalDevUrl, isTrustedMainNavigation, allowedExternalBrowserLink } = require('./app-navigation.cjs');
 const { authorizeWebviewAttach } = require('./webview-policy.cjs');
 
@@ -295,6 +292,7 @@ function trustedHandle(channel, handler) {
 
 trustedHandle('settings:getAll', () => store.getPublic());
 trustedHandle('settings:set', (_e, key, value) => {
+  if (['aiProvider','groqApiKey','openrouterApiKey','anthropicApiKey','ollamaModel','lmStudioModel'].includes(key)) return store.getPublic();
   const data = store.set(key, value); // Public, redacted settings only.
   if (key === 'autoStart') applyAutoStart(value);
   if (key === 'proxyEnabled' || key === 'proxyUrl') {
@@ -317,7 +315,7 @@ trustedHandle('dialog:chooseSubtitleFile', async () => {
     filters: [{ name: 'Subtitle files', extensions: ['srt'] }]
   });
   if (res.canceled || !res.filePaths.length) return null;
-  return subtitleGrant.choose(res.filePaths[0]);
+  return res.filePaths[0];
 });
 
 trustedHandle('shell:openPath', async (_e, targetPath) => {
@@ -334,80 +332,6 @@ trustedHandle('shell:showInFolder', (_e, targetPath) => {
 trustedHandle('engine:info', () => engine.getEngineInfo(store.getAll()));
 trustedHandle('engine:updateYtDlp', () => engine.updateYtDlp(store.getAll()));
 trustedHandle('engine:gpuCheck', () => engine.checkGpuCapability());
-
-function getAiProviderAndKey() {
-  const s = store.getAll();
-  const provider = ['anthropic', 'groq', 'openrouter', 'ollama', 'lmstudio'].includes(s.aiProvider) ? s.aiProvider : 'groq';
-  const key = provider === 'anthropic' ? s.anthropicApiKey : provider === 'openrouter' ? s.openrouterApiKey : s.groqApiKey;
-  const model = provider === 'ollama' ? s.ollamaModel : provider === 'lmstudio' ? s.lmStudioModel : undefined;
-  return { provider, key: isLocalProvider(provider) ? '' : key, model, ready: isLocalProvider(provider) ? !!model : !!key };
-}
-
-trustedHandle('ai:localModels', async () => {
-  const { provider } = getAiProviderAndKey();
-  if (!isLocalProvider(provider)) return { ok:false, message:'Select a local provider first.', models:[] };
-  try { return { ok:true, models:await localClient.listModels(provider), message:'Local server connected.' }; }
-  catch (error) { return { ok:false, models:[], message:error.message }; }
-});
-trustedHandle('ai:checkKey', () => {
-  const { provider, key, model, ready } = getAiProviderAndKey();
-  return aiAgent.checkApiKey(provider, key, model);
-});
-trustedHandle('ai:parseIntent', async (_e, instruction) => {
-  const { provider, key, model, ready } = getAiProviderAndKey();
-  if (!ready) return { ok: false, error: 'Configure the selected AI provider and model or API key in Settings.' };
-  try {
-    return { ok: true, data: await aiAgent.parseIntent(provider, key, instruction, model) };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
-trustedHandle('ai:explainError', async (_e, logText) => {
-  const { provider, key, model, ready } = getAiProviderAndKey();
-  if (!ready) return { ok: false, error: 'Configure the selected AI provider and model or API key in Settings.' };
-  try {
-    return { ok: true, data: await aiAgent.explainError(provider, key, logText, model) };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
-trustedHandle('ai:suggestFilename', async (_e, rawTitle) => {
-  const { provider, key, model, ready } = getAiProviderAndKey();
-  if (!ready) return { ok: false, error: 'Configure the selected AI provider and model or API key in Settings.' };
-  try {
-    return { ok: true, data: await aiAgent.suggestFilename(provider, key, rawTitle, model) };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
-
-trustedHandle('ai:translateSubtitles', async (_e, filePath, targetLanguageName) => {
-  const { provider, key, model, ready } = getAiProviderAndKey();
-  if (!ready) return { ok: false, error: 'Configure the selected AI provider and model or API key in Settings.' };
-  try {
-    const srtContent = subtitleGrant.read(filePath);
-    const result = await aiAgent.translateSubtitles(provider, key, srtContent, targetLanguageName, model);
-    const outPath = subtitleGrant.save(filePath,targetLanguageName,result.translated);
-    return { ok: true, data: { outputPath: outPath, truncated: result.truncated } };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
-
-trustedHandle('ai:summarizeVideo', async (_e, url, title) => {
-  const { provider, key, model, ready } = getAiProviderAndKey();
-  if (!ready) return { ok: false, error: 'Configure the selected AI provider and model or API key in Settings.' };
-  try {
-    const captionText = await engine.fetchCaptionText(url, store.getAll());
-    if (!captionText) {
-      return { ok: false, error: 'No captions/subtitles found for this video — a real summary needs real captions to work from.' };
-    }
-    const result = await aiAgent.summarizeVideo(provider, key, title, captionText, model);
-    return { ok: true, data: result };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
 
 trustedHandle('video:analyze', async (_e, url) => {
   try {

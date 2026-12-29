@@ -19,9 +19,8 @@
     "typecheck": "tsc --noEmit",
     "test:renderer": "node --experimental-strip-types --test tests/*.test.ts",
     "test": "npm run security:test && npm run test:renderer && npm run test:engine",
-    "test:engine": "node --check electron/engine.cjs && node --test electron/media-pipeline.test.cjs && npm run test:ai",
-    "smoke:media": "node scripts/media-smoke.cjs",
-    "test:ai": "node --test electron/local-ai.test.cjs electron/subtitle-ai.test.cjs"
+    "test:engine": "node --check electron/engine.cjs && node --test electron/media-pipeline.test.cjs",
+    "smoke:media": "node scripts/media-smoke.cjs"
   },
   "dependencies": {
     "@types/canvas-confetti": "^1.9.0",

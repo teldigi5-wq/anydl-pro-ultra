@@ -11,7 +11,6 @@ export interface EngineInfo {
   ffprobeVersion: string | null;
 }
 
-export type AiProvider = 'groq' | 'anthropic' | 'openrouter' | 'ollama' | 'lmstudio';
 export interface AppSettings {
   downloadPath: string;
   notifications: boolean;
@@ -31,15 +30,6 @@ export interface AppSettings {
   proxyEnabled: boolean;
   proxyUrl: string;
   useAria2: boolean;
-  anthropicApiKey: string;
-  anthropicApiKeyConfigured?: boolean;
-  aiProvider: AiProvider;
-  ollamaModel: string;
-  lmStudioModel: string;
-  groqApiKey: string;
-  groqApiKeyConfigured?: boolean;
-  openrouterApiKey: string;
-  openrouterApiKeyConfigured?: boolean;
   disableHardwareAcceleration: boolean;
 }
 
@@ -116,14 +106,6 @@ export interface HistoryEntry {
   completedAt: number;
 }
 
-export interface AiIntent {
-  url: string | null;
-  resolutionHint: string | null;
-  crf: number | null;
-  audioOnly: boolean;
-  subtitleLanguages: string[];
-  reasoning: string;
-}
 
 export interface PlaylistEntry {
   index: number;
@@ -168,13 +150,6 @@ interface AnydlBridge {
   getHistory(): Promise<HistoryEntry[]>;
   clearHistory(): Promise<HistoryEntry[]>;
   onClipboardUrl(cb: (url: string) => void): () => void;
-  listLocalModels(): Promise<{ok:boolean; models:string[]; message:string}>;
-  checkAiKey(): Promise<{ ok: boolean; message: string }>;
-  aiParseIntent(instruction: string): Promise<{ ok: true; data: AiIntent } | { ok: false; error: string }>;
-  aiExplainError(logText: string): Promise<{ ok: true; data: string } | { ok: false; error: string }>;
-  aiSuggestFilename(rawTitle: string): Promise<{ ok: true; data: string } | { ok: false; error: string }>;
-  aiTranslateSubtitles(filePath: string, targetLanguageName: string): Promise<{ ok: true; data: { outputPath: string; truncated: boolean } } | { ok: false; error: string }>;
-  aiSummarizeVideo(url: string, title: string): Promise<{ ok: true; data: { summary: string; truncated: boolean } } | { ok: false; error: string }>;
 }
 
 declare global {
@@ -289,34 +264,6 @@ export const api = {
   onClipboardUrl(cb: (url: string) => void) {
     if (!window.anydl) return () => {};
     return window.anydl.onClipboardUrl(cb);
-  },
-  async listLocalModels() {
-    if (!window.anydl) return {ok:false, models:[] as string[], message:'Local AI requires the desktop app.'};
-    return window.anydl.listLocalModels();
-  },
-  async checkAiKey() {
-    if (!window.anydl) return { ok: false, message: 'Not running inside the desktop app.' };
-    return window.anydl.checkAiKey();
-  },
-  async aiParseIntent(instruction: string) {
-    if (!window.anydl) return { ok: false as const, error: 'Not running inside the desktop app.' };
-    return window.anydl.aiParseIntent(instruction);
-  },
-  async aiExplainError(logText: string) {
-    if (!window.anydl) return { ok: false as const, error: 'Not running inside the desktop app.' };
-    return window.anydl.aiExplainError(logText);
-  },
-  async aiSuggestFilename(rawTitle: string) {
-    if (!window.anydl) return { ok: false as const, error: 'Not running inside the desktop app.' };
-    return window.anydl.aiSuggestFilename(rawTitle);
-  },
-  async aiTranslateSubtitles(filePath: string, targetLanguageName: string) {
-    if (!window.anydl) return { ok: false as const, error: 'Not running inside the desktop app.' };
-    return window.anydl.aiTranslateSubtitles(filePath, targetLanguageName);
-  },
-  async aiSummarizeVideo(url: string, title: string) {
-    if (!window.anydl) return { ok: false as const, error: 'Not running inside the desktop app.' };
-    return window.anydl.aiSummarizeVideo(url, title);
   },
   async logRendererError(detail: string) {
     if (!window.anydl) return false;

@@ -11,7 +11,6 @@ const shortcuts = [
   { key: 'Ctrl + V', action: 'Auto-detect & download from clipboard' },
   { key: 'Ctrl + 1', action: 'Switch to Downloader & CRF Studio' },
   { key: 'Ctrl + 2', action: 'Switch to Built-in Browser' },
-  { key: 'Ctrl + 3', action: 'Switch to AI Agents Hub' },
   { key: 'Ctrl + 4', action: 'Switch to Windows PC Bridge' },
   { key: 'Ctrl + D', action: 'Focus URL input field' },
   { key: 'Ctrl + Enter', action: 'Start download with current settings' },

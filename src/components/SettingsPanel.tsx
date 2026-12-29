@@ -2,9 +2,9 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import {
   Settings, FolderOpen, Bell, Keyboard, Monitor, HardDrive,
-  Download, Zap, Check, Cpu, Clipboard, History, Trash2, FileVideo, Shield, Sparkles
+  Download, Zap, Check, Cpu, Clipboard, History, Trash2, FileVideo, Shield
 } from 'lucide-react';
-import { api, isElectron, HistoryEntry, type AiProvider } from '../lib/api';
+import { api, isElectron, HistoryEntry } from '../lib/api';
 
 interface SettingsPanelProps {
   downloadPath: string;
@@ -28,21 +28,6 @@ interface SettingsPanelProps {
   setProxyUrl: (v: string) => void;
   useAria2: boolean;
   setUseAria2: (v: boolean) => void;
-  aiProvider: AiProvider;
-  ollamaModel: string;
-  setOllamaModel: (v:string) => void;
-  lmStudioModel: string;
-  setLmStudioModel: (v:string) => void;
-  setAiProvider: (v: AiProvider) => void;
-  groqApiKey: string;
-  groqApiKeyConfigured: boolean;
-  setGroqApiKey: (v: string) => void;
-  openrouterApiKey: string;
-  openrouterApiKeyConfigured: boolean;
-  setOpenrouterApiKey: (v: string) => void;
-  anthropicApiKey: string;
-  anthropicApiKeyConfigured: boolean;
-  setAnthropicApiKey: (v: string) => void;
   disableHardwareAcceleration: boolean;
   setDisableHardwareAcceleration: (v: boolean) => void;
 }
@@ -69,47 +54,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   setProxyUrl,
   useAria2,
   setUseAria2,
-  aiProvider,
-  setAiProvider,
-  ollamaModel, setOllamaModel, lmStudioModel, setLmStudioModel,
-  groqApiKey,
-  groqApiKeyConfigured,
-  setGroqApiKey,
-  openrouterApiKey,
-  openrouterApiKeyConfigured,
-  setOpenrouterApiKey,
-  anthropicApiKey,
-  anthropicApiKeyConfigured,
-  setAnthropicApiKey,
   disableHardwareAcceleration,
   setDisableHardwareAcceleration
 }) => {
-  const [aiCheckResult, setAiCheckResult] = React.useState<{ ok: boolean; message: string } | null>(null);
-  const [aiChecking, setAiChecking] = React.useState(false);
-  const [localModels, setLocalModels] = React.useState<string[]>([]);
-  const [discovering, setDiscovering] = React.useState(false);
-  const [localMessage, setLocalMessage] = React.useState('');
-  const isLocal = aiProvider === 'ollama' || aiProvider === 'lmstudio';
-  const selectedModel = aiProvider === 'ollama' ? ollamaModel : lmStudioModel;
-  const selectModel = aiProvider === 'ollama' ? setOllamaModel : setLmStudioModel;
-  React.useEffect(() => {
-    setAiCheckResult(null); setLocalModels([]); setLocalMessage('');
-  }, [aiProvider]);
-  const discoverModels = async () => {
-    setDiscovering(true); setLocalMessage(''); setLocalModels([]);
-    try {
-      const result = await api.listLocalModels();
-      setLocalModels(result.models);
-      setLocalMessage(result.ok && !result.models.length ? 'No compatible local models found. Install or load one in your AI server first.' : result.message);
-    } catch { setLocalMessage('Could not reach the local AI server.'); }
-    finally { setDiscovering(false); }
-  };
-  const checkAi = async () => {
-    setAiChecking(true); setAiCheckResult(null);
-    try { setAiCheckResult(await api.checkAiKey()); }
-    catch { setAiCheckResult({ok:false,message:'AI connection failed.'}); }
-    finally { setAiChecking(false); }
-  };
   const chooseFolder = async () => {
     const picked = await api.chooseFolder();
     if (picked) setDownloadPath(picked);
@@ -247,131 +194,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               className="w-full px-3 py-2.5 rounded-xl border text-xs font-mono text-white focus:outline-none disabled:opacity-40"
               style={{ background: 'var(--bg-primary)', borderColor: 'var(--border-color)' }}
             />
-          </div>
-
-          <div className="space-y-2 pt-2 border-t border-slate-800/60">
-            <label className="text-[11px] font-mono flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
-              <Sparkles className="w-3.5 h-3.5" /> Real AI Agents
-            </label>
-            <p className="text-[10px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Choose a cloud provider or connect to a model running on this computer. Cloud keys are encrypted when supported. Local mode connects only to a loopback server and never falls back to a cloud provider.
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              <button
-                type="button"
-                disabled={discovering || aiChecking}
-                onClick={() => setAiProvider('groq')}
-                className={`flex-1 px-3 py-2 rounded-xl text-xs font-bold border transition-all ${
-                  aiProvider === 'groq' ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-300' : 'bg-slate-800/50 border-slate-700 text-slate-400'
-                }`}
-              >
-                Groq (free)
-              </button>
-              <button
-                type="button"
-                disabled={discovering || aiChecking} onClick={() => setAiProvider('openrouter')}
-                className={`flex-1 px-3 py-2 rounded-xl text-xs font-bold border transition-all ${
-                  aiProvider === 'openrouter' ? 'bg-violet-950/70 border-violet-500/50 text-violet-300' : 'bg-slate-800/50 border-slate-700 text-slate-400'
-                }`}
-              >
-                OpenRouter (free)
-              </button>
-              <button
-                type="button"
-                disabled={discovering || aiChecking} onClick={() => setAiProvider('anthropic')}
-                className={`flex-1 px-3 py-2 rounded-xl text-xs font-bold border transition-all ${
-                  aiProvider === 'anthropic' ? 'bg-cyan-950/70 border-cyan-500/50 text-cyan-300' : 'bg-slate-800/50 border-slate-700 text-slate-400'
-                }`}
-              >
-                Anthropic (paid)
-              </button>
-              {(['ollama','lmstudio'] as const).map(provider => (
-                <button key={provider} type="button" disabled={discovering || aiChecking}
-                  onClick={() => setAiProvider(provider)}
-                  className={`px-3 py-2 rounded-xl text-xs font-bold border ${aiProvider === provider ? 'bg-cyan-950/70 border-cyan-500/50 text-cyan-300' : 'bg-slate-800/50 border-slate-700 text-slate-400'}`}>
-                  {provider === 'ollama' ? 'Ollama (local)' : 'LM Studio (local)'}
-                </button>
-              ))}
-            </div>
-
-            {isLocal && (
-              <div className="space-y-3 rounded-xl border border-slate-700 p-3">
-                <p className="text-xs text-slate-300">Local endpoint: <code>127.0.0.1:{aiProvider === 'ollama' ? '11434' : '1234'}</code>. Start the server and install/load a model separately. {aiProvider === 'ollama' ? 'For offline inference, disable Ollama cloud features.' : 'Use a loopback-only server without API authentication.'}</p>
-                <button type="button" disabled={discovering || aiChecking} onClick={discoverModels} className="w-full rounded-lg border border-slate-600 py-2 text-xs font-bold text-cyan-300">{discovering ? 'Discovering…' : 'Refresh installed models'}</button>
-                <label className="block text-xs text-slate-400">Selected model
-                  <select disabled={discovering || aiChecking} value={selectedModel} onChange={e => {selectModel(e.target.value); setAiCheckResult(null);}} className="mt-1 w-full rounded-lg bg-slate-950 border border-slate-700 p-2 text-xs text-white">
-                    <option value="">Choose a model</option>
-                    {[...new Set([selectedModel, ...localModels].filter(Boolean))].map(model => <option key={model} value={model}>{model}</option>)}
-                  </select>
-                </label>
-                {localMessage && <p role="status" className="text-xs text-slate-300">{localMessage}</p>}
-              </div>
-            )}
-
-            {aiProvider === 'groq' && (
-              <>
-                <input
-                  type="password"
-                  value={groqApiKey}
-                  onChange={(e) => setGroqApiKey(e.target.value)}
-                  placeholder="gsk_... (free key from console.groq.com)"
-                  className="w-full px-3 py-2.5 rounded-xl border text-xs font-mono text-white focus:outline-none"
-                  style={{ background: 'var(--bg-primary)', borderColor: 'var(--border-color)' }}
-                />
-                {groqApiKeyConfigured && <p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>A saved key is configured. Enter a new key to replace it; the existing key is never shown.</p>}
-                <p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
-                  Get a free key: sign up at <span className="font-mono">console.groq.com</span> — no credit card required.
-                </p>
-              </>
-            )}
-            {aiProvider === 'openrouter' && (
-              <>
-                <input
-                  type="password"
-                  value={openrouterApiKey}
-                  onChange={(e) => setOpenrouterApiKey(e.target.value)}
-                  placeholder="sk-or-v1-... (free key from openrouter.ai/keys)"
-                  className="w-full px-3 py-2.5 rounded-xl border text-xs font-mono text-white focus:outline-none"
-                  style={{ background: 'var(--bg-primary)', borderColor: 'var(--border-color)' }}
-                />
-                {openrouterApiKeyConfigured && <p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>A saved key is configured. Enter a new key to replace it; the existing key is never shown.</p>}
-                <p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
-                  Get a free key: sign up at <span className="font-mono">openrouter.ai/keys</span> — uses a free-tier model, no cost.
-                  If you've shared a key anywhere public before, generate a fresh one — treat any previously-exposed key as compromised.
-                </p>
-              </>
-            )}
-            {aiProvider === 'anthropic' && (
-              <>
-                <input
-                  type="password"
-                  value={anthropicApiKey}
-                  onChange={(e) => setAnthropicApiKey(e.target.value)}
-                  placeholder="sk-ant-... from console.anthropic.com"
-                  className="w-full px-3 py-2.5 rounded-xl border text-xs font-mono text-white focus:outline-none"
-                  style={{ background: 'var(--bg-primary)', borderColor: 'var(--border-color)' }}
-                />
-                {anthropicApiKeyConfigured && <p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>A saved key is configured. Enter a new key to replace it; the existing key is never shown.</p>}
-                <p className="text-[10px]" style={{ color: 'var(--text-secondary)' }}>
-                  Get a key: sign up at <span className="font-mono">console.anthropic.com</span> — this is a paid API (billed by Anthropic, not us).
-                </p>
-              </>
-            )}
-
-            <button
-              type="button"
-              onClick={checkAi}
-              disabled={aiChecking || discovering || (isLocal && !selectedModel)}
-              className="w-full py-2 rounded-xl text-xs font-bold transition-all disabled:opacity-50"
-              style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)' }}
-            >
-              {aiChecking ? 'Testing connection...' : 'Test AI Connection'}
-            </button>
-            {aiCheckResult && (
-              <p className={`text-[10px] font-mono ${aiCheckResult.ok ? 'text-emerald-400' : 'text-red-400'}`}>
-                {aiCheckResult.ok ? '✓ ' : '✗ '}{aiCheckResult.message}
-              </p>
-            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -528,7 +350,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             ['Ctrl + V', 'Paste & download'],
             ['Ctrl + 1', 'Downloader'],
             ['Ctrl + 2', 'Browser'],
-            ['Ctrl + 3', 'Agents'],
             ['Ctrl + 4', 'Windows Bridge'],
             ['Ctrl + 5', 'Settings & Themes'],
             ['Ctrl + Enter', 'Start download'],
