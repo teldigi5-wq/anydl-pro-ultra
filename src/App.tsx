@@ -641,7 +641,7 @@ export default function App() {
                 transition={{ duration: 0.3 }}
                 className="space-y-8"
               >
-                <HeroBanner tasks={tasks} connected={isWindowsConnected} theme={activeTheme} hardwareDisabled={!settingsLoaded || disableHardwareAcceleration} onNavigate={goToSection} onCommand={() => setCommandOpen(true)} />
+                <HeroBanner tasks={tasks} connected={isWindowsConnected} onNavigate={goToSection} onCommand={() => setCommandOpen(true)} />
                 <div className="studio-jumps" aria-label="Workspace shortcuts">
                   {[['analyze-link','Analyze URL'],['transfer-queue','Transfer queue'],['batch-downloads','Batch downloads'],['media-tools','Media tools']].map(([id,label]) => <button key={id} onClick={() => goToSection(id)}>{label}</button>)}
                 </div>

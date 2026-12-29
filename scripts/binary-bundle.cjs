@@ -2,7 +2,50 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const extract = require('extract-zip');
+const yauzl = require('yauzl');
+const { pipeline } = require('node:stream/promises');
+
+const MAX_ENTRIES = 10000;
+const MAX_EXPANDED_BYTES = 2 * 1024 * 1024 * 1024;
+
+async function extractArchive(archive, destination) {
+  const root = path.resolve(destination);
+  // The caller supplies a new private staging path. Never extract over existing files.
+  fs.mkdirSync(root, { mode: 0o700 });
+  const zip = await yauzl.openPromise(archive, { lazyEntries: true, autoClose: false, strictFileNames: true, validateEntrySizes: true });
+  const seen = new Set();
+  let total = 0;
+  try {
+    if (zip.entryCount > MAX_ENTRIES) throw new Error('ZIP contains too many entries');
+    for await (const entry of zip.eachEntry()) {
+      const directory = entry.fileName.endsWith('/');
+      const name = directory ? entry.fileName.slice(0, -1) : entry.fileName;
+      const parts = name.split('/');
+      // Reject traversal, Windows aliases/device names, alternate streams and ambiguous paths on every OS.
+      if (parts.some(part => !part || part === '.' || part === '..' ||
+        /[<>:"\\|?*\x00-\x1f]/.test(part) || /[. ]$/.test(part) ||
+        /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))) {
+        throw new Error('Unsafe ZIP entry path: ' + entry.fileName);
+      }
+      const type = (entry.externalFileAttributes >>> 16) & 0o170000;
+      if (type && type !== (directory ? 0o040000 : 0o100000)) throw new Error('ZIP links and special files are forbidden: ' + name);
+      const key = name.toLowerCase();
+      if (seen.has(key)) throw new Error('Duplicate ZIP path: ' + name);
+      seen.add(key);
+      total += entry.uncompressedSize;
+      if (!Number.isSafeInteger(total) || total > MAX_EXPANDED_BYTES) throw new Error('ZIP expanded size exceeds limit');
+      const target = path.resolve(root, ...parts);
+      const relative = path.relative(root, target);
+      if (!relative || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) throw new Error('ZIP path outside staging root');
+      if (directory) fs.mkdirSync(target, { recursive: true });
+      else {
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        // Only create new regular files; no archive-supplied symlinks or permissions.
+        await pipeline(await zip.openReadStreamPromise(entry), fs.createWriteStream(target, { flags: 'wx', mode: 0o600 }));
+      }
+    }
+  } finally { zip.close(); }
+}
 
 function requireFile(file) {
   const stat = fs.lstatSync(file, { throwIfNoEntry: false });
@@ -25,7 +68,7 @@ function findFile(root, name) {
 }
 async function extractPayload(archive, extracted, payload, kind) {
   if (fs.existsSync(extracted)) throw new Error('Extraction destination must be fresh');
-  await extract(archive, { dir: path.resolve(extracted) });
+  await extractArchive(archive, extracted);
   fs.mkdirSync(payload, { recursive: true });
   if (kind === 'realesrgan') {
     const exe = findFile(extracted, 'realesrgan-ncnn-vulkan.exe');
@@ -53,7 +96,7 @@ function verifyBundle(root, execute = process.platform === 'win32') {
   }
   for (const name of ['realesrgan-ncnn-vulkan.exe', 'models/realesrgan-x4plus.param', 'models/realesrgan-x4plus.bin']) requireFile(path.join(root, 'realesrgan', name));
 }
-module.exports = { requireFile, findFile, extractPayload, verifyBundle };
+module.exports = { extractArchive, requireFile, findFile, extractPayload, verifyBundle };
 if (require.main === module) {
   try { verifyBundle(process.argv[2] || 'resources/bin'); console.log('Verified complete binary bundle:', process.argv[2] || 'resources/bin'); }
   catch (error) { console.error(error.message); process.exitCode = 1; }

@@ -2,7 +2,7 @@
   "name": "anydl-pro-ultra",
   "private": true,
   "version": "7.1.0",
-  "description": "AnyDL Pro Ultra \u2014 real yt-dlp/ffmpeg powered video downloader desktop app",
+  "description": "AnyDL Pro Ultra — real yt-dlp/ffmpeg powered video downloader desktop app",
   "author": "AnyDL Pro Ultra",
   "type": "module",
   "main": "electron/main.cjs",
@@ -31,26 +31,24 @@
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "systeminformation": "^5.23.5",
-    "tailwind-merge": "3.4.0",
-    "three": "0.180.0"
+    "tailwind-merge": "3.4.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.1.17",
     "@types/node": "22.19.17",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
-    "@types/three": "0.180.0",
     "@vitejs/plugin-react": "5.1.1",
     "concurrently": "^9.1.2",
     "cross-env": "^7.0.3",
     "electron": "44.9.1",
     "electron-builder": "^26.18.0",
-    "extract-zip": "2.0.1",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3",
     "vite": "7.3.8",
     "vite-plugin-singlefile": "2.3.0",
-    "wait-on": "^8.0.1"
+    "wait-on": "^8.0.1",
+    "yauzl": "3.4.0"
   },
   "build": {
     "appId": "com.anydlproultra.app",
