@@ -19,25 +19,33 @@ try {
   engine = require('../electron/engine.cjs');
 } finally { Module._load = load; }
 
-const ffmpeg = args => execFileSync('ffmpeg', ['-hide_banner','-loglevel','error','-y',...args], { timeout: 60000, stdio: 'pipe', windowsHide:true });
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'anydl-media-smoke-'));
 const source = path.join(root,'source');
 const settings = {useSystemYtDlp: process.platform !== 'win32'};
 const output = path.join(root,'output');
 fs.mkdirSync(source); fs.mkdirSync(output);
+// Generate relative, HTTP-portable segment URLs, independent of the runner's OS path.
+const ffmpeg = args => execFileSync('ffmpeg', ['-hide_banner','-loglevel','error','-y',...args], { cwd:source, timeout:60000, stdio:'pipe', windowsHide:true });
 const server = http.createServer((req,res) => {
-  const name = path.basename(new URL(req.url,'http://127.0.0.1').pathname);
+  const name = path.posix.basename(new URL(req.url,'http://127.0.0.1').pathname);
   const file = path.join(source,name);
-  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404).end(); return; }
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) { console.log('Fixture HTTP 404:',req.url,'available:',fs.readdirSync(source).join(', ')); res.writeHead(404).end(); return; }
   const type = name.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : name.endsWith('.mpd') ? 'application/dash+xml' : name.endsWith('.ts') ? 'video/mp2t' : 'video/mp4';
   res.setHeader('Content-Type',type); res.setHeader('Content-Length',fs.statSync(file).size);
   if (req.method === 'HEAD') res.end(); else fs.createReadStream(file).pipe(res);
 });
 async function run() {
   try {
-    ffmpeg(['-f','lavfi','-i','testsrc2=size=320x180:rate=24','-t','3','-c:v','libx264','-g','24','-pix_fmt','yuv420p',path.join(source,'sample.mp4')]);
-    ffmpeg(['-i',path.join(source,'sample.mp4'),'-c','copy','-hls_time','1','-hls_playlist_type','vod',path.join(source,'sample.m3u8')]);
-    ffmpeg(['-f','lavfi','-i','testsrc2=size=320x180:rate=24','-f','lavfi','-i','anullsrc=r=44100:cl=stereo','-t','4','-c:v','libx264','-c:a','aac','-b:a','96k','-f','dash','-seg_duration','1',path.join(source,'sample.mpd')]);
+    ffmpeg(['-f','lavfi','-i','testsrc2=size=320x180:rate=24','-t','3','-c:v','libx264','-g','24','-pix_fmt','yuv420p','sample.mp4']);
+    ffmpeg(['-i','sample.mp4','-c','copy','-hls_time','1','-hls_playlist_type','vod','sample.m3u8']);
+    ffmpeg(['-f','lavfi','-i','testsrc2=size=320x180:rate=24','-f','lavfi','-i','anullsrc=r=44100:cl=stereo','-t','4','-c:v','libx264','-g','24','-c:a','aac','-b:a','96k','-f','dash','-seg_duration','1','-use_template','0','-use_timeline','0','-init_seg_name','dash-init-$RepresentationID$.m4s','-media_seg_name','dash-seg-$RepresentationID$-$Number%05d$.m4s','sample.mpd']);
+    const mpd = fs.readFileSync(path.join(source,'sample.mpd'),'utf8');
+    const references = [...mpd.matchAll(/(?:sourceURL|media)="([^"]+)"/g)].map(match => match[1]);
+    assert.ok(references.length >= 4, 'DASH fixture must contain explicit init and media references');
+    for (const ref of references) {
+      assert.match(ref, /^dash-[a-z]+-[0-9-]+\.m4s$/, 'DASH references must be relative portable names');
+      assert.ok(fs.existsSync(path.join(source,ref)), 'DASH fixture is missing ' + ref);
+    }
     const manifest = fs.readFileSync(path.join(source,'sample.m3u8'),'utf8');
     const segments = manifest.match(/^.+\.ts$/gm) || [];
     assert.ok(segments.length > 1, 'need multiple segments to test truncated downloads');
