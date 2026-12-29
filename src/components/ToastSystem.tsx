@@ -55,17 +55,17 @@ export const ToastSystem: React.FC<ToastSystemProps> = ({ toasts, onRemove }) =>
 export const useToast = () => {
   const [toasts, setToasts] = React.useState<Toast[]>([]);
 
-  const addToast = (message: string, type: Toast['type'] = 'info', duration = 4000) => {
+  const addToast = React.useCallback((message: string, type: Toast['type'] = 'info', duration = 4000) => {
     const id = 'toast-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
     setToasts(prev => [...prev, { id, message, type, duration }]);
     setTimeout(() => {
       setToasts(prev => prev.filter(t => t.id !== id));
     }, duration);
-  };
+  }, []);
 
-  const removeToast = (id: string) => {
+  const removeToast = React.useCallback((id: string) => {
     setToasts(prev => prev.filter(t => t.id !== id));
-  };
+  }, []);
 
   return { toasts, addToast, removeToast };
 };

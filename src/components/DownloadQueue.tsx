@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DownloadTask } from '../types';
+import { occupiesSlot } from '../lib/transferModel';
 import { formatDuration } from '../utils/qualityEngine';
 import {
   Play, Pause, CheckCircle2, Terminal, FolderOpen, Copy, Trash2,
@@ -57,14 +58,20 @@ export const DownloadQueue: React.FC<DownloadQueueProps> = ({
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const terminalRef = useRef<HTMLDivElement>(null);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('arrival');
+  const selectedTask = tasks.find(t => t.id === selectedTaskId) || tasks[0];
+  useEffect(() => {
+    if (terminalRef.current) terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
+  }, [selectedTask?.logs.length, selectedTaskId]);
 
-  const filteredTasks = filterStatus === 'all'
-    ? tasks
-    : tasks.filter(t => t.status === filterStatus);
-
-  const downloadingCount = tasks.filter(t => t.status === 'downloading').length;
+  const filteredTasks = tasks.filter(t => (filterStatus === 'all' || (filterStatus === 'active' ? occupiesSlot(t.status) : t.status === filterStatus)) &&
+    (t.title + ' ' + t.platform + ' ' + t.resolution).toLowerCase().includes(search.trim().toLowerCase()));
+  if (sort === 'progress') filteredTasks.sort((a,b) => b.progressPercent - a.progressPercent);
+  if (sort === 'title') filteredTasks.sort((a,b) => a.title.localeCompare(b.title));
+  const downloadingCount = tasks.filter(t => occupiesSlot(t.status)).length;
   const completedCount = tasks.filter(t => t.status === 'completed').length;
-  const totalSize = tasks.reduce((sum, t) => sum + t.totalSizeMB, 0);
+  const totalSize = tasks.filter(t => t.status === 'queued').reduce((sum, t) => sum + t.totalSizeMB, 0);
 
   if (tasks.length === 0) {
     return (
@@ -76,23 +83,16 @@ export const DownloadQueue: React.FC<DownloadQueueProps> = ({
         <div className="w-20 h-20 rounded-3xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center mx-auto mb-5 shadow-lg shadow-cyan-500/10">
           <Zap className="w-10 h-10 text-cyan-400 animate-pulse" />
         </div>
-        <h3 className="text-xl font-black text-slate-200">Download Queue is Empty</h3>
+        <h3 className="text-xl font-black text-slate-200">No transfers yet</h3>
         <p className="text-sm text-slate-400 mt-2 max-w-md mx-auto leading-relaxed">
-          Analyze any URL above, use the batch downloader, or browse inside the built-in sniffer to start high-speed autonomous yt-dlp downloads with up to 32 concurrent fragments.
+          Analyze a supported media link or add a batch to start a transfer.
         </p>
       </motion.div>
     );
   }
 
-  const selectedTask = tasks.find(t => t.id === selectedTaskId) || tasks[0];
-
-  useEffect(() => {
-    if (terminalRef.current) {
-      terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
-    }
-  }, [selectedTask?.logs.length, selectedTaskId]);
-
   const handleCelebrate = () => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 }, colors: ['#06b6d4', '#10b981', '#8b5cf6'] });
   };
 
@@ -112,17 +112,18 @@ export const DownloadQueue: React.FC<DownloadQueueProps> = ({
         <div>
           <h3 className="text-xl font-black flex items-center gap-2.5 text-slate-100">
             <span className="w-3 h-3 rounded-full bg-cyan-400 animate-ping shadow-lg shadow-cyan-400/50" />
-            Download Command Center
+            Transfer queue
           </h3>
           <p className="text-xs text-slate-400 font-mono mt-1">
             {downloadingCount} active • {completedCount} completed • {tasks.length} total • ~{totalSize.toFixed(0)} MB queued
           </p>
         </div>
-        <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-900/80 border border-slate-800">
-          {['all', 'downloading', 'completed', 'paused'].map(status => (
+        <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-900/80 border border-slate-800">
+          {['all', 'active', 'queued', 'completed', 'paused', 'error'].map(status => (
             <button
               key={status}
               onClick={() => setFilterStatus(status)}
+              aria-pressed={filterStatus === status}
               className={`px-3.5 py-1.5 rounded-xl text-[11px] font-bold uppercase transition-all cursor-pointer ${
                 filterStatus === status
                   ? 'bg-cyan-600 text-white shadow-md'
@@ -135,9 +136,16 @@ export const DownloadQueue: React.FC<DownloadQueueProps> = ({
         </div>
       </div>
 
+      <div className="flex flex-wrap gap-3 items-center">
+        <input aria-label="Search transfers" placeholder="Search title, platform or resolution" value={search} onChange={e => setSearch(e.target.value)} className="min-w-56 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm" />
+        <select aria-label="Sort transfers" value={sort} onChange={e => setSort(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm">
+          <option value="arrival">Arrival order</option><option value="progress">Highest progress</option><option value="title">Title A–Z</option>
+        </select>
+      </div>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Queue List */}
         <div className="lg:col-span-7 space-y-3">
+          {filteredTasks.length === 0 && <p className="p-6 text-sm text-slate-400">No transfers match these filters.</p>}
           <AnimatePresence>
             {filteredTasks.map(task => {
               const isCompleted = task.status === 'completed';

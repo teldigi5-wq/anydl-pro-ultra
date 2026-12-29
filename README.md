@@ -11,13 +11,23 @@
 
 </div>
 
+## Studio 7.0
+
+- Three.js transfer visualization with live activity/progress, an optional graphics toggle, reduced-motion support, context-loss fallback and bounded GPU usage.
+- Download-first workspace, direct section navigation and a searchable **Ctrl+K** command palette.
+- Session transfer metrics derived from real task status, not synthetic speed or success claims.
+- One priority-aware concurrency scheduler for individual downloads, batches, resume and retry. Native process exit releases a slot; duplicate process IDs are rejected.
+- Native Node test suite for scheduling and telemetry, alongside existing security gates.
+
+The renderer remains sandboxed. Electron and the verified binary supply-chain pins are retained intentionally; Vite is patched to 7.3.8 and the transitive Axios dependency is updated. The Three.js dependency and its TypeScript declarations are pinned in the lockfile. The desktop engine is still Windows-oriented.
+
 ## At a glance
 
 AnyDL combines a React desktop UI with an Electron main process that invokes **real local command-line download and media tools**. It is designed to expose useful progress, metadata, OS integration, and media workflows without granting arbitrary Node.js access to web content.
 
 | Layer | Implemented approach |
 | --- | --- |
-| Desktop UI | React 19, TypeScript 5, Vite 7, Tailwind CSS |
+| Desktop UI | React 19, TypeScript 5, Vite 7, Tailwind CSS, Three.js, Framer Motion |
 | Native shell | Electron 44, isolated/sandboxed renderer, preload bridge |
 | Download engine | Local yt-dlp process; structured metadata and progress parsing |
 | Media processing | FFmpeg and optional native tooling |

@@ -34,8 +34,11 @@ jobs:
       - name: Test privileged IPC trust boundary
         run: npm run security:test
 
+      - name: Test transfer scheduling and telemetry
+        run: npm run test:renderer
+
       - name: Type-check
-        run: npx tsc --noEmit
+        run: npm run typecheck
 
       - name: Build frontend
         run: npm run build
