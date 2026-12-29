@@ -50,7 +50,7 @@ export const THEMES: AppTheme[] = [
   {
     id: 'midnight-purple',
     name: 'Midnight Purple',
-    description: 'Deep violet AI agent aesthetic',
+    description: 'Deep violet studio aesthetic',
     preview: ['#a855f7', '#7c3aed', '#0c0614'],
     vars: {
       '--bg-primary': '#0c0614',

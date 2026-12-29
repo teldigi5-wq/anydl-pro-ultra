@@ -1,4 +1,6 @@
-# AI provider key storage hardening
+# Legacy AI provider key storage (retired in 7.2)
+
+The language-model provider integrations have been removed in 7.2. This document records the historical protection for legacy settings; no new AI credentials are accepted through IPC.
 
 The Electron main process encrypts Groq, OpenRouter and Anthropic API keys using
 Electron safeStorage when an appropriate operating-system credential backend is available.

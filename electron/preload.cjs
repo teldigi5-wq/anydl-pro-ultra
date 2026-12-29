@@ -62,12 +62,5 @@ contextBridge.exposeInMainWorld('anydl', {
     return () => ipcRenderer.removeListener('clipboard:url-detected', listener);
   },
 
-  // Real AI agents (BYO API key — Anthropic or free Groq — set in Settings)
-  checkAiKey: () => ipcRenderer.invoke('ai:checkKey'),
-  aiParseIntent: (instruction) => ipcRenderer.invoke('ai:parseIntent', instruction),
-  aiExplainError: (logText) => ipcRenderer.invoke('ai:explainError', logText),
-  aiSuggestFilename: (rawTitle) => ipcRenderer.invoke('ai:suggestFilename', rawTitle),
-  aiTranslateSubtitles: (filePath, targetLanguageName) => ipcRenderer.invoke('ai:translateSubtitles', filePath, targetLanguageName),
-  aiSummarizeVideo: (url, title) => ipcRenderer.invoke('ai:summarizeVideo', url, title),
   logRendererError: (detail) => ipcRenderer.invoke('app:logRendererError', detail)
 });

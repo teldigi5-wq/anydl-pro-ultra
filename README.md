@@ -11,6 +11,12 @@
 
 </div>
 
+## Studio 7.2 — focused media tools
+
+- Removed language-model agents, provider connections and AI API settings. No language model or paid AI API is needed.
+- Unfinished transfers are saved locally and restored paused after restart. Resume explicitly to reuse existing partial files when the server and original download folder permit it. Completed entries reconcile against native history; saved recovery URLs remain on the local machine.
+- Select 2× or 4× Real-ESRGAN output; the native 4× model is used for both, with Lanczos downsampling for 2×. Output dimensions, duration and audio tracks are checked before publishing; the original is retained. GPU speed and quality depend on hardware and source.
+
 ## Media engine 7.1
 
 - Updated bundled yt-dlp to 2026.12.12 using the official release asset SHA-256; installers continue to verify all native binaries.
@@ -43,7 +49,7 @@ AnyDL combines a React desktop UI with an Electron main process that invokes **r
 | Native shell | Electron 44, isolated/sandboxed renderer, preload bridge |
 | Download engine | Local yt-dlp process; structured metadata and progress parsing |
 | Media processing | FFmpeg and optional native tooling |
-| Configuration | Electron user-data settings; OS-backed encryption for supported AI credentials |
+| Configuration | Electron user-data settings; legacy AI credentials remain encrypted during migration |
 | Windows distribution | electron-builder / NSIS (x64) |
 | CI | Node security tests, TypeScript, Vite build, dependency audit, Windows renderer smoke and installer packaging |
 
@@ -175,7 +181,7 @@ Some UI development fixtures exist (for example, [src/data/mockVideos.ts](src/da
 ## Roadmap
 
 - [x] yt-dlp and FFmpeg engine with live progress, a Windows installer, an audited Electron boundary
-- [x] Encrypted AI credentials and Groq and Anthropic agent integrations
+- [x] Remove optional language-model providers and retain legacy credential protection
 - [ ] Code-signed Windows releases with documented auto-update and rollback
 - [ ] Clean-machine install and uninstall verification and feature-by-feature download tests
 - [ ] Complete migration to the OS credential vault

@@ -1,7 +1,7 @@
 {
   "name": "anydl-pro-ultra",
   "private": true,
-  "version": "7.1.0",
+  "version": "7.2.0",
   "description": "AnyDL Pro Ultra — real yt-dlp/ffmpeg powered video downloader desktop app",
   "author": "AnyDL Pro Ultra",
   "type": "module",

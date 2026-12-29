@@ -24,6 +24,7 @@ const DEFAULTS = {
     watermarkRemove: false,
     noiseReduction: false,
     upscaleAI: false,
+    upscaleScale: 2,
     splitByChapters: false,
     keepOriginalAudio: false,
     multiAudioTracks: false

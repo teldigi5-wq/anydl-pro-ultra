@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { validateOutputProbe, thumbnailCandidates, webUrl, sourceBytes, buildMediaFormats, parseProgress, createProgressTracker, transportArgs, explainFailure, encoderCandidates, probeDirectSize } = require('./media-pipeline.cjs');
+const { upscalePlan, verifyUpscaledProbe, validateOutputProbe, thumbnailCandidates, webUrl, sourceBytes, buildMediaFormats, parseProgress, createProgressTracker, transportArgs, explainFailure, encoderCandidates, probeDirectSize } = require('./media-pipeline.cjs');
 const MiB = 1024 * 1024;
 const fixture = {
   duration: 60,
@@ -111,4 +111,15 @@ test('completion rejects unreadable, missing audio, and substantially shortened 
   assert.throws(() => validateOutputProbe({streams:[video,audio],format:{duration:'45.0'}}, params), /Partial media/);
   assert.doesNotThrow(() => validateOutputProbe({streams:[video,audio],format:{duration:'99.5'}}, params));
   assert.doesNotThrow(() => validateOutputProbe({streams:[audio]}, {resolution:'Audio Only'}));
+});
+
+test('upscale plan uses native 4x model, supports 2x output and rejects excessive intermediate sizes', () => {
+  const source={streams:[{codec_type:'video',width:1280,height:720},{codec_type:'audio'}],format:{duration:'10'}};
+  const two=upscalePlan(source,2);assert.equal(two.modelScale,4);assert.equal(two.width,2560);assert.equal(two.height,1440);assert.ok(two.filter.includes('lanczos'));
+  const four=upscalePlan(source,4);assert.equal(four.width,5120);assert.equal(four.height,2880);assert.equal(four.filter,null);
+  assert.throws(()=>upscalePlan({streams:[{codec_type:'video',width:3840,height:2160}]},2),/too large/);
+  const output={streams:[{codec_type:'video',width:2560,height:1440},{codec_type:'audio'}],format:{duration:'10'}};
+  assert.doesNotThrow(()=>verifyUpscaledProbe(output,two));
+  assert.throws(()=>verifyUpscaledProbe({...output,streams:[output.streams[0]]},two),/audio/);
+  assert.throws(()=>verifyUpscaledProbe({...output,format:{duration:'3'}},two),/Partial media/);
 });

@@ -202,6 +202,25 @@ async function probeDirectSize(url, info, proxyUrl, fetcher = globalThis.fetch) 
     }
   } catch { /* size remains unknown; download progress may establish it later */ }
 }
+function upscalePlan(probe, requestedScale = 2) {
+  const video = probe?.streams?.find(stream=>stream.codec_type==='video' && !stream.disposition?.attached_pic);
+  const width = video?.width, height = video?.height;
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) throw new Error('Cannot determine source video dimensions.');
+  const scale = requestedScale === 4 ? 4 : 2;
+  // The bundled general-purpose network is a native 4x model. For 2x output
+  // downsample the native result, rather than passing an incompatible model scale.
+  if (Math.max(width,height)*4 > 8192 || width*height*16 > 34000000) throw new Error('Source is too large for the bounded 4x intermediate. Original retained.');
+  return {scale,width:width*scale,height:height*scale,modelScale:4,
+    filter:scale===2 ? 'scale=iw/2:ih/2:flags=lanczos' : null,
+    audioTracks:probe.streams.filter(stream=>stream.codec_type==='audio').length,
+    duration:Number(probe.format?.duration)||0};
+}
+function verifyUpscaledProbe(probe, plan) {
+  validateOutputProbe(probe,{resolution:'1080p',expectedDurationSeconds:plan.duration});
+  const video=probe.streams.find(stream=>stream.codec_type==='video' && !stream.disposition?.attached_pic);
+  if (video.width!==plan.width || video.height!==plan.height) throw new Error('Upscale output dimensions do not match requested scale.');
+  if (probe.streams.filter(stream=>stream.codec_type==='audio').length < plan.audioTracks) throw new Error('Upscaled file is missing original audio tracks.');
+}
 function encoderCandidates(gpus, crf, available) {
   const quality = Number.isFinite(crf) ? Math.max(16, Math.min(32, Math.round(crf))) : 20;
   const names = (gpus || []).map(g => (String(g.vendor || '') + ' ' + String(g.model || '')).toLowerCase()).join(' ');
@@ -212,4 +231,4 @@ function encoderCandidates(gpus, crf, available) {
   candidates.push({ name:'libx264', args:['-c:v','libx264','-preset','medium','-crf',String(quality)] });
   return candidates;
 }
-module.exports = { validateOutputProbe, thumbnailCandidates, webUrl, sourceBytes, buildMediaFormats, parseProgress, createProgressTracker, transportArgs, explainFailure, encoderCandidates, probeDirectSize };
+module.exports = { upscalePlan, verifyUpscaledProbe, validateOutputProbe, thumbnailCandidates, webUrl, sourceBytes, buildMediaFormats, parseProgress, createProgressTracker, transportArgs, explainFailure, encoderCandidates, probeDirectSize };

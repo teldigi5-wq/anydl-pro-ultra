@@ -26,13 +26,23 @@ const output = path.join(root,'output');
 fs.mkdirSync(source); fs.mkdirSync(output);
 // Generate relative, HTTP-portable segment URLs, independent of the runner's OS path.
 const ffmpeg = args => execFileSync('ffmpeg', ['-hide_banner','-loglevel','error','-y',...args], { cwd:source, timeout:60000, stdio:'pipe', windowsHide:true });
+const resumedRanges = [];
 const server = http.createServer((req,res) => {
   const name = path.posix.basename(new URL(req.url,'http://127.0.0.1').pathname);
   const file = path.join(source,name);
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) { console.log('Fixture HTTP 404:',req.url,'available:',fs.readdirSync(source).join(', ')); res.writeHead(404).end(); return; }
   const type = name.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : name.endsWith('.mpd') ? 'application/dash+xml' : name.endsWith('.ts') ? 'video/mp2t' : 'video/mp4';
-  res.setHeader('Content-Type',type); res.setHeader('Content-Length',fs.statSync(file).size);
-  if (req.method === 'HEAD') res.end(); else fs.createReadStream(file).pipe(res);
+  const length = fs.statSync(file).size;
+  res.setHeader('Content-Type',type); res.setHeader('Accept-Ranges','bytes');
+  const match = /^bytes=(\d+)-$/.exec(req.headers.range || '');
+  const start = match ? Number(match[1]) : 0;
+  if (match && start >= length) { res.writeHead(416, {'Content-Range':'bytes */'+length}).end(); return; }
+  if (match) {
+    resumedRanges.push({name,start});
+    res.statusCode = 206; res.setHeader('Content-Range','bytes '+start+'-'+(length-1)+'/'+length);
+  }
+  res.setHeader('Content-Length',length-start);
+  if (req.method === 'HEAD') res.end(); else fs.createReadStream(file,{start}).pipe(res);
 });
 async function run() {
   try {
@@ -51,6 +61,7 @@ async function run() {
     assert.ok(segments.length > 1, 'need multiple segments to test truncated downloads');
     fs.writeFileSync(path.join(source,'broken.m3u8'), manifest.replace(segments[1], 'missing-segment.ts'));
     await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+    let directOutput;
     for (const name of ['sample.mp4','sample.m3u8','sample.mpd']) {
       const url = 'http://127.0.0.1:' + server.address().port + '/' + name;
       const { availableFormats } = await engine.analyzeUrl(url,settings);
@@ -77,8 +88,30 @@ async function run() {
       const expectedDuration = name === 'sample.mpd' ? 4 : 3;
       assert.ok(Math.abs(Number(probe.format.duration) - expectedDuration) < 0.35, name + ' must retain full playback duration');
       if (name==='sample.mpd') assert.ok(probe.streams.some(s=>s.codec_type==='audio'));
+      if (name==='sample.mp4') directOutput=final.filePath;
       console.log('Verified:',name,'— output bytes',fs.statSync(final.filePath).size);
     }
+    // Simulate a saved partial file from an interrupted transfer, using the
+    // exact stable output name and task id that restart recovery preserves.
+    const resumeId='smoke-resume';
+    const partialPath=directOutput.replace('smoke-sample-mp4',resumeId)+'.part';
+    assert.notEqual(partialPath, directOutput+'.part');
+    const directData=fs.readFileSync(path.join(source,'sample.mp4'));
+    const partialBytes=Math.floor(directData.length/2);
+    fs.writeFileSync(partialPath,directData.subarray(0,partialBytes));
+    const resumeUrl='http://127.0.0.1:'+server.address().port+'/sample.mp4';
+    const resumeFormat=(await engine.analyzeUrl(resumeUrl,settings)).availableFormats[0];
+    resumedRanges.length=0;
+    const resumed=await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>{engine.cancelDownload(resumeId);reject(new Error('Resume timed out'));},60000);
+      engine.startDownload(resumeId,{url:resumeUrl,formatSelector:resumeFormat.formatId,streams:resumeFormat.streams,container:resumeFormat.ext,outputDir:output,useAria2:false,concurrentFragments:1,retries:1,expectedDurationSeconds:3,smartTools:{}},settings,event=>{
+        if(event.type==='complete'){clearTimeout(timer);resolve(event);}
+        if(event.type==='error'){clearTimeout(timer);reject(new Error(event.message));}
+      });
+    });
+    assert.ok(resumedRanges.some(r=>r.name==='sample.mp4' && r.start===partialBytes),'Native engine must request remaining bytes, not redownload from zero');
+    assert.ok(fs.existsSync(resumed.filePath) && !fs.existsSync(partialPath));
+    console.log('Verified: native HTTP resume reused '+partialBytes+' partial bytes');
     const brokenUrl = 'http://127.0.0.1:' + server.address().port + '/broken.m3u8';
     const brokenFormat = (await engine.analyzeUrl(brokenUrl, settings)).availableFormats[0];
     const events = [];

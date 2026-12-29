@@ -4,7 +4,6 @@ const path = require('path');
 const fs = require('fs');
 const store = require('./store.cjs');
 const engine = require('./engine.cjs');
-const aiAgent = require('./aiAgent.cjs');
 const { isLocalDevUrl, isTrustedMainNavigation, allowedExternalBrowserLink } = require('./app-navigation.cjs');
 const { authorizeWebviewAttach } = require('./webview-policy.cjs');
 
@@ -293,6 +292,7 @@ function trustedHandle(channel, handler) {
 
 trustedHandle('settings:getAll', () => store.getPublic());
 trustedHandle('settings:set', (_e, key, value) => {
+  if (['aiProvider','groqApiKey','openrouterApiKey','anthropicApiKey','ollamaModel','lmStudioModel'].includes(key)) return store.getPublic();
   const data = store.set(key, value); // Public, redacted settings only.
   if (key === 'autoStart') applyAutoStart(value);
   if (key === 'proxyEnabled' || key === 'proxyUrl') {
@@ -333,75 +333,6 @@ trustedHandle('engine:info', () => engine.getEngineInfo(store.getAll()));
 trustedHandle('engine:updateYtDlp', () => engine.updateYtDlp(store.getAll()));
 trustedHandle('engine:gpuCheck', () => engine.checkGpuCapability());
 
-function getAiProviderAndKey() {
-  const s = store.getAll();
-  const provider = ['anthropic', 'groq', 'openrouter'].includes(s.aiProvider) ? s.aiProvider : 'groq';
-  const key = provider === 'anthropic' ? s.anthropicApiKey : provider === 'openrouter' ? s.openrouterApiKey : s.groqApiKey;
-  return { provider, key };
-}
-
-trustedHandle('ai:checkKey', () => {
-  const { provider, key } = getAiProviderAndKey();
-  return aiAgent.checkApiKey(provider, key);
-});
-trustedHandle('ai:parseIntent', async (_e, instruction) => {
-  const { provider, key } = getAiProviderAndKey();
-  if (!key) return { ok: false, error: `No ${provider === 'groq' ? 'Groq (free)' : provider === 'openrouter' ? 'OpenRouter (free)' : 'Anthropic'} API key set. Add one in Settings to enable real AI parsing.` };
-  try {
-    return { ok: true, data: await aiAgent.parseIntent(provider, key, instruction) };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
-trustedHandle('ai:explainError', async (_e, logText) => {
-  const { provider, key } = getAiProviderAndKey();
-  if (!key) return { ok: false, error: `No ${provider === 'groq' ? 'Groq (free)' : provider === 'openrouter' ? 'OpenRouter (free)' : 'Anthropic'} API key set. Add one in Settings to enable real AI error explanations.` };
-  try {
-    return { ok: true, data: await aiAgent.explainError(provider, key, logText) };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
-trustedHandle('ai:suggestFilename', async (_e, rawTitle) => {
-  const { provider, key } = getAiProviderAndKey();
-  if (!key) return { ok: false, error: 'No AI API key set.' };
-  try {
-    return { ok: true, data: await aiAgent.suggestFilename(provider, key, rawTitle) };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
-
-trustedHandle('ai:translateSubtitles', async (_e, filePath, targetLanguageName) => {
-  const { provider, key } = getAiProviderAndKey();
-  if (!key) return { ok: false, error: 'No AI API key set. Add one in Settings.' };
-  try {
-    if (!fs.existsSync(filePath)) return { ok: false, error: 'Subtitle file not found on disk.' };
-    const srtContent = fs.readFileSync(filePath, 'utf-8');
-    const result = await aiAgent.translateSubtitles(provider, key, srtContent, targetLanguageName);
-    const outPath = filePath.replace(/\.srt$/i, `.ai-${targetLanguageName.toLowerCase().replace(/\s+/g, '-')}.srt`);
-    fs.writeFileSync(outPath, result.translated, 'utf-8');
-    return { ok: true, data: { outputPath: outPath, truncated: result.truncated } };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
-
-trustedHandle('ai:summarizeVideo', async (_e, url, title) => {
-  const { provider, key } = getAiProviderAndKey();
-  if (!key) return { ok: false, error: 'No AI API key set. Add one in Settings.' };
-  try {
-    const captionText = await engine.fetchCaptionText(url, store.getAll());
-    if (!captionText) {
-      return { ok: false, error: 'No captions/subtitles found for this video — a real summary needs real captions to work from.' };
-    }
-    const result = await aiAgent.summarizeVideo(provider, key, title, captionText);
-    return { ok: true, data: result };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
-
 trustedHandle('video:analyze', async (_e, url) => {
   try {
     const result = await engine.analyzeUrl(url, store.getAll());
@@ -427,7 +358,7 @@ function makeDownloadEventHandler(task, settings) {
     if (evt.filePath && task.smartTools?.upscaleAI && !task.extractAudio && task.resolution !== 'Audio Only') {
       send('download:event', { id: task.id, type:'status', status:'post-processing', processingProgress:0, message:'Preparing AI upscale' });
       try {
-        const result = await engine.runUpscale(task.id, evt.filePath, settings, (uEvt) => send('download:event', uEvt), task.crf);
+        const result = await engine.runUpscale(task.id, evt.filePath, settings, (uEvt) => send('download:event', uEvt), task.crf, task.smartTools?.upscaleScale);
         final = { ...evt, ...result };
       } catch (error) {
         send('download:event', { id:task.id,type:'log',message:'[upscale] Original preserved: ' + error.message });

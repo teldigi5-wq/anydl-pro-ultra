@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion';
-import { Download, Globe, Bot, Terminal, Settings, Search, Activity } from 'lucide-react';
+import { Download, Globe, Terminal, Settings, Search, Activity } from 'lucide-react';
 
-export type AppTab = 'analyzer' | 'browser' | 'agents' | 'bridge' | 'settings';
+export type AppTab = 'analyzer' | 'browser' | 'bridge' | 'settings';
 
 interface NavbarProps {
   activeTab: AppTab;
@@ -14,7 +14,6 @@ interface NavbarProps {
 const tabs = [
   { id: 'analyzer', label: 'Workspace', icon: Download },
   { id: 'browser', label: 'Browser', icon: Globe },
-  { id: 'agents', label: 'AI agents', icon: Bot },
   { id: 'bridge', label: 'Engine', icon: Terminal },
   { id: 'settings', label: 'Settings', icon: Settings },
 ] as const;

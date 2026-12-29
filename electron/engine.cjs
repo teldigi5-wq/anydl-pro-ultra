@@ -4,7 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
-const { validateOutputProbe, thumbnailCandidates, webUrl, buildMediaFormats, parseProgress, createProgressTracker, transportArgs, explainFailure, encoderCandidates, probeDirectSize } = require('./media-pipeline.cjs');
+const { upscalePlan, verifyUpscaledProbe, validateOutputProbe, thumbnailCandidates, webUrl, buildMediaFormats, parseProgress, createProgressTracker, transportArgs, explainFailure, encoderCandidates, probeDirectSize } = require('./media-pipeline.cjs');
 
 const IS_WIN = process.platform === 'win32';
 
@@ -591,7 +591,14 @@ function runProcess(executable, args) {
 function availableEncoders(ffmpeg) {
   return new Promise(resolve => execFile(ffmpeg, ['-hide_banner','-encoders'], { timeout: 10000 }, (err, stdout) => resolve(err ? [] : (stdout || '').split(/\r?\n/).map(line => line.trim().split(/\s+/)[1]).filter(Boolean))));
 }
-async function runUpscale(id, inputPath, settings, onEvent, crf = 20) {
+function probeMedia(probePath, filePath) {
+  return new Promise((resolve,reject)=>execFile(probePath,['-v','error','-show_streams','-show_format','-of','json',filePath],
+    {encoding:'utf8',timeout:30000,windowsHide:true,maxBuffer:4*1024*1024},(error,stdout)=>{
+      if(error) return reject(error);
+      try {resolve(JSON.parse(stdout));} catch(err) {reject(err);}
+    }));
+}
+async function runUpscale(id, inputPath, settings, onEvent, crf = 20, requestedScale = 2) {
   const original = { filePath: inputPath, finalSizeMB: fs.statSync(inputPath).size / (1024 * 1024) };
   const report = (message, processingProgress) => onEvent({ id, type: 'status', status: 'post-processing', message, processingProgress });
   const esrgan = getRealesrganPaths();
@@ -601,15 +608,16 @@ async function runUpscale(id, inputPath, settings, onEvent, crf = 20) {
   const { ffmpeg, ffprobe } = getPaths(settings);
   let workDir;
   try {
+    const plan = upscalePlan(await probeMedia(ffprobe.path,inputPath),requestedScale);
     workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'anydl-upscale-'));
     const framesDir = path.join(workDir, 'frames');
     const upscaledDir = path.join(workDir, 'upscaled');
     fs.mkdirSync(framesDir); fs.mkdirSync(upscaledDir);
-    const outputPath = inputPath.replace(/(\.[^.]+)$/, '_upscaled.mkv');
+    const outputPath = inputPath.replace(/(\.[^.]+)$/, '_upscaled_' + plan.scale + 'x.mkv');
     const tempOutput = path.join(workDir, 'result.mkv');
     report('[upscale] Extracting source frames…', 0);
     const fps = await ffprobeGetFps(ffprobe.path, inputPath);
-    await runProcess(ffmpeg.path, ['-v','error','-i',inputPath,'-map','0:v:0',path.join(framesDir,'frame_%06d.png')]);
+    await runProcess(ffmpeg.path, ['-v','error','-i',inputPath,'-map','0:v:0','-vf','fps='+fps,path.join(framesDir,'frame_%06d.png')]);
     const totalFrames = countFiles(framesDir);
     if (totalFrames === 0) throw new Error('No source video frames extracted.');
     report('[upscale] Neural processing of ' + totalFrames + ' frames…', 10);
@@ -618,7 +626,7 @@ async function runUpscale(id, inputPath, settings, onEvent, crf = 20) {
       report('[upscale] Real-ESRGAN: ' + done + '/' + totalFrames + ' frames', Math.min(90, 10 + Math.round(done / totalFrames * 80)));
     }, 2000);
     try {
-      await runProcess(esrgan.exe, ['-i',framesDir,'-o',upscaledDir,'-n','realesrgan-x4plus','-s','2','-m',esrgan.modelsDir]);
+      await runProcess(esrgan.exe, ['-i',framesDir,'-o',upscaledDir,'-n','realesrgan-x4plus','-s',String(plan.modelScale),'-m',esrgan.modelsDir]);
     } finally { clearInterval(timer); }
     if (countFiles(upscaledDir) !== totalFrames) throw new Error('Incomplete upscaled frame set.');
     const encoders = await availableEncoders(ffmpeg.path);
@@ -627,8 +635,9 @@ async function runUpscale(id, inputPath, settings, onEvent, crf = 20) {
       report('[upscale] Encoding using ' + candidate.name, 90);
       try {
         await runProcess(ffmpeg.path, ['-v','error','-y','-framerate',String(fps),'-i',path.join(upscaledDir,'frame_%06d.png'),'-i',inputPath,
-          '-map','0:v:0','-map','1:a?','-map','1:s?','-map_metadata','1',...candidate.args,'-pix_fmt','yuv420p','-c:a','copy','-c:s','copy','-shortest',tempOutput]);
+          '-map','0:v:0','-map','1:a?','-map','1:s?','-map_metadata','1',...candidate.args,...(plan.filter ? ['-vf',plan.filter] : []),'-pix_fmt','yuv420p','-c:a','copy','-c:s','copy',tempOutput]);
         if (fs.statSync(tempOutput).size <= 0) throw new Error('Empty encoder output');
+        verifyUpscaledProbe(await probeMedia(ffprobe.path,tempOutput),plan);
         encoded = true; break;
       } catch (error) {
         report('[upscale] ' + candidate.name + ' failed; trying next supported encoder: ' + error.message, 90);
