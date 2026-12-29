@@ -210,25 +210,25 @@ export const DownloadQueue: React.FC<DownloadQueueProps> = ({
                         <span className="text-slate-600">|</span>
                         <span className="text-orange-300">{task.options.concurrentFragments}x fragments</span>
                         <span className="text-slate-600">|</span>
-                        <span>~{task.totalSizeMB} MB</span>
+                        <span>{task.sizeKind === "unknown" ? "Size unknown" : (task.sizeKind === "estimated" ? "~" : "") + task.totalSizeMB.toFixed(2) + " MiB"}</span>
                       </div>
 
                       {/* Progress */}
                       <div className="mt-3">
                         <div className="flex items-center justify-between text-xs mb-1 font-mono">
                           <span className="text-slate-300">
-                            {task.downloadedMB.toFixed(1)} MB / {task.totalSizeMB} MB
+                            {task.downloadedMB.toFixed(2)} MiB / {task.sizeKind === "unknown" ? "unknown" : (task.sizeKind === "estimated" ? "~" : "") + task.totalSizeMB.toFixed(2) + " MiB"}
                           </span>
                           {isDownloading && (
                             <span className="text-emerald-400 font-bold flex items-center gap-2">
                               <Gauge className="w-3 h-3" />
-                              <span>{task.downloadSpeedMbps} MB/s</span>
+                              <span>{task.downloadSpeedMbps.toFixed(2)} MiB/s</span>
                               {task.speedHistory && task.speedHistory.length > 1 && (
                                 <SpeedSparkline data={task.speedHistory} />
                               )}
                               <span className="text-slate-600">|</span>
                               <Clock className="w-3 h-3" />
-                              <span>ETA {formatDuration(task.etaSeconds)}</span>
+                              <span>ETA {task.etaSeconds > 0 ? formatDuration(task.etaSeconds) : "—"}</span>
                               <span className="text-slate-600">|</span>
                               {task.startedAt && <ElapsedTimer startedAt={task.startedAt} />}
                             </span>
@@ -238,6 +238,7 @@ export const DownloadQueue: React.FC<DownloadQueueProps> = ({
                               <CheckCircle2 className="w-3.5 h-3.5" /> Ready in PC
                             </span>
                           )}
+                          {task.status === "post-processing" && <span className="text-purple-300">AI processing {task.processingProgress != null ? task.processingProgress + "%" : "…"}</span>}
                           {isPaused && (
                             <span className="text-yellow-400 font-bold">Paused</span>
                           )}
@@ -252,11 +253,11 @@ export const DownloadQueue: React.FC<DownloadQueueProps> = ({
                                 : 'bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-500'
                             }`}
                             initial={{ width: 0 }}
-                            animate={{ width: `${task.progressPercent}%` }}
+                            animate={{ width: task.status === "post-processing" ? `${task.processingProgress ?? 0}%` : task.progressUnknown ? "0%" : `${task.progressPercent}%` }}
                             transition={{ duration: 0.5 }}
                           />
                           {isDownloading && (
-                            <div className="absolute inset-0 bg-white/10 animate-pulse rounded-full" />
+                            <div className={task.progressUnknown ? "absolute inset-0 bg-cyan-500/30 animate-pulse rounded-full" : "absolute inset-0 bg-white/10 animate-pulse rounded-full"} />
                           )}
                         </div>
                       </div>
@@ -264,7 +265,7 @@ export const DownloadQueue: React.FC<DownloadQueueProps> = ({
 
                     {/* Actions */}
                     <div className="flex flex-col gap-1 shrink-0">
-                      {!isCompleted && (
+                      {!isCompleted && task.status !== "post-processing" && (
                         <button
                           onClick={(e) => { e.stopPropagation(); onTogglePause(task.id); }}
                           className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all"
@@ -299,6 +300,7 @@ export const DownloadQueue: React.FC<DownloadQueueProps> = ({
                       )}
                       <button
                         onClick={(e) => { e.stopPropagation(); onRemoveTask(task.id); }}
+                        disabled={task.status === "post-processing"}
                         className="p-2 rounded-xl bg-slate-800/80 hover:bg-red-950 hover:text-red-400 text-slate-500 transition-all"
                       >
                         <Trash2 className="w-4 h-4" />

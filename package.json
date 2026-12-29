@@ -1,8 +1,8 @@
 {
   "name": "anydl-pro-ultra",
   "private": true,
-  "version": "7.0.0",
-  "description": "AnyDL Pro Ultra — real yt-dlp/ffmpeg powered video downloader desktop app",
+  "version": "7.1.0",
+  "description": "AnyDL Pro Ultra \u2014 real yt-dlp/ffmpeg powered video downloader desktop app",
   "author": "AnyDL Pro Ultra",
   "type": "module",
   "main": "electron/main.cjs",
@@ -18,7 +18,9 @@
     "security:test": "node --check electron/main.cjs && node --check scripts/fetch-bin.cjs && node --check electron/store.cjs && node --test electron/ipc-authorization.test.cjs electron/store.test.cjs electron/app-navigation.test.cjs electron/webview-policy.test.cjs electron/electron-version.test.cjs electron/windows-binary-integrity.test.cjs",
     "typecheck": "tsc --noEmit",
     "test:renderer": "node --experimental-strip-types --test tests/*.test.ts",
-    "test": "npm run security:test && npm run test:renderer"
+    "test": "npm run security:test && npm run test:renderer && npm run test:engine",
+    "test:engine": "node --check electron/engine.cjs && node --test electron/media-pipeline.test.cjs",
+    "smoke:media": "node scripts/media-smoke.cjs"
   },
   "dependencies": {
     "@types/canvas-confetti": "^1.9.0",

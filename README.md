@@ -11,6 +11,18 @@
 
 </div>
 
+## Media engine 7.1
+
+- Updated bundled yt-dlp to 2026.12.12 using the official release asset SHA-256; installers continue to verify all native binaries.
+- Real extractor formats (including nonstandard resolutions and direct streams), exact versus estimated source sizes, and optional HEAD size verification for direct media.
+- Structured byte-level transfer events aggregate separate video/audio streams, retain unknown-length states, and verify the actual final file size on disk.
+- Native HLS/DASH and bounded parallel fragments; external aria2 for eligible HTTP transfers, disabled when the user sets a rate cap. Speed depends on the server, network and source; no guaranteed throughput multiplier.
+- Exact task-specific output paths and no unrelated-file success heuristic. The original is kept if optional AI upscaling fails. Hardware H.264 encode candidates (NVENC, Quick Sync, AMF) fall back to libx264; neural processing still needs compatible Real-ESRGAN/Vulkan.
+- Source selection does not transcode by default. CRF applies to optional upscale encoding. VFR input may be normalized to a constant frame rate in that optional path.
+- No DRM bypass or guaranteed support for every site. Use sources you are authorized to download.
+
+Local integration validation used synthetic video served from a loopback HTTP server (MP4, HLS, and DASH with separate audio/video). Run `npm run smoke:media` with yt-dlp, FFmpeg and ffprobe on PATH. Hardware encode and Windows packaging are still verified separately from these local engine tests.
+
 ## Studio 7.0
 
 - Three.js transfer visualization with live activity/progress, an optional graphics toggle, reduced-motion support, context-loss fallback and bounded GPU usage.

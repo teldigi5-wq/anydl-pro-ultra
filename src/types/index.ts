@@ -1,6 +1,6 @@
 export type VideoCodec = 'av01' | 'vp9' | 'avc1' | 'hevc' | 'copy';
-export type AudioCodec = 'opus' | 'mp4a' | 'flac' | 'aac' | 'none';
-export type Resolution = '4320p (8K)' | '2160p (4K)' | '1440p (2K)' | '1080p60' | '1080p' | '720p' | '480p' | '360p' | 'Audio Only';
+export type AudioCodec = 'opus' | 'mp4a' | 'flac' | 'aac' | 'none' | 'unknown';
+export type Resolution = '4320p (8K)' | '2160p (4K)' | '1440p (2K)' | '1080p60' | '1080p' | '720p' | '480p' | '360p' | 'Audio Only' | `${number}p` | 'Source quality';
 
 export interface VideoFormatOption {
   formatId: string;
@@ -8,10 +8,12 @@ export interface VideoFormatOption {
   fps: number;
   videoCodec: VideoCodec;
   audioCodec: AudioCodec;
-  ext: 'mp4' | 'mkv' | 'webm' | 'm4a' | 'mp3';
+  ext: string;
   baseBitrateKbps: number;
   note: string;
   exactSizeMB?: number | null;
+  estimatedSizeMB?: number | null;
+  streams?: { id: string; bytes: number | null; exact: boolean }[];
 }
 
 export interface VideoAnalysisResult {
@@ -44,11 +46,15 @@ export interface DownloadTask {
   videoCodec: VideoCodec;
   audioCodec: AudioCodec;
   crf: number;
-  outputFormat: 'mp4' | 'mkv' | 'webm' | 'mp3' | 'm4a';
+  outputFormat: string;
   status: DownloadStatus;
   progressPercent: number;
   downloadSpeedMbps: number;
   totalSizeMB: number;
+  sizeKind?: 'exact' | 'estimated' | 'unknown' | 'final';
+  progressUnknown?: boolean;
+  finalSizeMB?: number;
+  processingProgress?: number;
   downloadedMB: number;
   etaSeconds: number;
   options: {

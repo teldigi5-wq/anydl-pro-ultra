@@ -39,7 +39,7 @@ export const HeroBanner = memo(function HeroBanner({ tasks, connected, theme, ha
       <div className="studio-orbit">
         <div className="studio-orbit-fallback" />
         <TransferScene activity={summary.active} progress={summary.progress} enabled={graphics && !hardwareDisabled && !reduced} accent={accent} />
-        <div className="studio-orbit-readout"><Activity size={14} /><strong>{summary.speed.toFixed(2)}</strong><span>MB/s · transfers</span></div>
+        <div className="studio-orbit-readout"><Activity size={14} /><strong>{summary.speed.toFixed(2)}</strong><span>MiB/s · transfers</span></div>
         <button className="studio-graphics" onClick={toggle} disabled={hardwareDisabled || !!reduced} aria-pressed={graphics && !hardwareDisabled && !reduced} title="Toggle local 3D graphics"><Monitor size={13} />{graphics && !hardwareDisabled && !reduced ? '3D on' : '3D off'}</button>
       </div>
       <div className="studio-metrics">

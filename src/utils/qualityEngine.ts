@@ -9,30 +9,14 @@ export function calculateEstimatedSizeMB(
   durationSeconds: number,
   crf: number
 ): number {
-  if (format.resolution === 'Audio Only') {
-    return Number(((format.baseBitrateKbps * durationSeconds) / 8 / 1024).toFixed(1));
-  }
-
-  const crfDelta = 23 - crf;
-  const multiplier = Math.pow(1.12, crfDelta);
-
-  let codecEfficiencyMultiplier = 1.0;
-  if (format.videoCodec === 'av01') {
-    codecEfficiencyMultiplier = 0.65;
-  } else if (format.videoCodec === 'hevc' || format.videoCodec === 'vp9') {
-    codecEfficiencyMultiplier = 0.78;
-  }
-
-  const effectiveBitrateKbps = format.baseBitrateKbps * multiplier * codecEfficiencyMultiplier;
-  const totalBits = effectiveBitrateKbps * 1000 * durationSeconds;
-  const totalBytes = totalBits / 8;
-  const totalMB = totalBytes / (1024 * 1024);
-
-  return Number(Math.max(1.5, totalMB).toFixed(1));
+  // CRF affects a later encode, not the selected source transfer.
+  void crf;
+  if (!Number.isFinite(format.baseBitrateKbps) || format.baseBitrateKbps <= 0 || durationSeconds <= 0) return 0;
+  return Number((format.baseBitrateKbps * 1000 * durationSeconds / 8 / (1024 * 1024)).toFixed(2));
 }
 
 export function calculateETASeconds(totalSizeMB: number, downloadSpeedMbps: number): number {
-  if (!downloadSpeedMbps || downloadSpeedMbps <= 0) return 0;
+  if (!downloadSpeedMbps || downloadSpeedMbps <= 0 || totalSizeMB <= 0) return 0;
   const speedMBps = downloadSpeedMbps / 8;
   return Math.max(1, Math.round(totalSizeMB / speedMBps));
 }

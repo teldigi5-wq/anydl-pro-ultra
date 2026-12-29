@@ -271,18 +271,20 @@ export default function App() {
             ...next,
             status: 'downloading',
             progressPercent: progress.percent ?? next.progressPercent,
-            totalSizeMB: progress.totalMB ?? next.totalSizeMB,
+            progressUnknown: progress.percent == null,
+            totalSizeMB: progress.totalMB ?? 0,
+            sizeKind: progress.totalMB == null ? "unknown" : progress.totalExact ? "exact" : "estimated",
             downloadedMB: progress.downloadedMB ?? next.downloadedMB,
-            downloadSpeedMbps: progress.speedMBps ?? next.downloadSpeedMbps,
+            downloadSpeedMbps: progress.speedMBps ?? 0,
             etaSeconds: parseEtaToSeconds(progress.eta),
             speedHistory: [...hist]
           };
         }
         for (const evt of immediateForTask) {
-          if (evt.type === 'status') next = { ...next, status: (evt.status as DownloadTask['status']) || next.status };
+          if (evt.type === 'status') next = { ...next, status: (evt.status as DownloadTask['status']) || next.status, processingProgress: evt.processingProgress ?? next.processingProgress, logs: evt.message ? [...next.logs.slice(-59), evt.message] : next.logs, downloadSpeedMbps: 0 };
           else if (evt.type === 'complete') {
             if (notifications) addToast(`Download complete: ${next.title.slice(0, 40)}`, 'success');
-            next = { ...next, status: 'completed', progressPercent: 100, downloadedMB: next.totalSizeMB, filePath: evt.filePath, completedAt: new Date() };
+            next = { ...next, status: 'completed', progressPercent: 100, progressUnknown: false, finalSizeMB: evt.finalSizeMB, outputFormat: evt.filePath?.split('.').pop() || next.outputFormat, totalSizeMB: evt.finalSizeMB ?? next.totalSizeMB, downloadedMB: evt.finalSizeMB ?? next.downloadedMB, sizeKind: evt.finalSizeMB != null ? 'final' : next.sizeKind, downloadSpeedMbps: 0, filePath: evt.filePath, completedAt: new Date() };
             api.getHistory().then(setHistory);
             setAgentLogs(prev => [...prev.slice(-80), {
               id: 'history-' + Date.now(), timestamp: new Date().toLocaleTimeString(),
@@ -431,12 +433,13 @@ export default function App() {
     video: VideoAnalysisResult;
     format: VideoFormatOption;
     crf: number;
+    overrides?: {embedThumbnail: boolean; embedSubtitles: boolean; useSponsorBlock: boolean; extractAudio: boolean};
   }) => {
-    const opts = getEffectiveOptions();
+    const opts = { ...getEffectiveOptions(), ...params.overrides };
     const { video, format, crf } = params;
     const id = 'task-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
 
-    const totalMB = format.exactSizeMB ?? calculateEstimatedSizeMB(format, video.durationSeconds, crf);
+    const totalMB = format.exactSizeMB ?? format.estimatedSizeMB ?? calculateEstimatedSizeMB(format, video.durationSeconds, crf);
     const eta = calculateETASeconds(totalMB, userSpeedMbps);
     const subTracks = detectSubtitlesForPlatform(video.platform, video.subtitlesAvailable);
     // 'all' is now only ever present if the user explicitly picked it in Subtitle
@@ -446,7 +449,7 @@ export default function App() {
       ? ['en.*', 'all']
       : selectedSubLanguages.slice(0, 5).map(l => `${l}.*`);
 
-    const outputFormat: DownloadTask['outputFormat'] = opts.extractAudio ? 'mp3' : (format.ext as any || 'mp4');
+    const outputFormat: DownloadTask['outputFormat'] = opts.extractAudio ? 'mp3' : (format.ext || 'source');
 
 
     const newTask: DownloadTask = {
@@ -459,6 +462,8 @@ export default function App() {
       progressPercent: 0,
       downloadSpeedMbps: 0,
       totalSizeMB: totalMB,
+      sizeKind: format.exactSizeMB != null ? "exact" : totalMB > 0 ? "estimated" : "unknown",
+      progressUnknown: totalMB <= 0,
       downloadedMB: 0,
       etaSeconds: eta,
       options: opts,
@@ -470,7 +475,7 @@ export default function App() {
 
     const startParams: DownloadStartTask = {
       id, url: video.url, formatSelector: format.formatId,
-      container: format.ext, crf,
+      container: opts.extractAudio ? "mp3" : format.ext, crf, streams: format.streams,
       embedThumbnail: opts.embedThumbnail, embedSubtitles: opts.embedSubtitles,
       extractAudio: opts.extractAudio, useSponsorBlock: opts.useSponsorBlock,
       burnInSubtitles, subtitleLangs: subLangs,
@@ -807,7 +812,7 @@ export default function App() {
             <div className="flex items-center gap-3">
               <span className="flex items-center gap-1.5 text-cyan-400 font-bold">
                 <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                AnyDL Studio · v7
+                AnyDL Studio · v7.1
               </span>
               <span className="text-slate-600">|</span>
               <span>yt-dlp + FFmpeg + Auto-Subs + Themes</span>
