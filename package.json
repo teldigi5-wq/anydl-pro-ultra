@@ -1,21 +1,24 @@
 {
   "name": "anydl-pro-ultra",
   "private": true,
-  "version": "6.0.0",
+  "version": "7.0.0",
   "description": "AnyDL Pro Ultra — real yt-dlp/ffmpeg powered video downloader desktop app",
   "author": "AnyDL Pro Ultra",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "concurrently -k -n VITE,ELECTRON -c cyan,magenta \"vite\" \"npm:electron:dev\"",
-    "electron:dev": "wait-on tcp:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .",
+    "electron:dev": "wait-on tcp:127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .",
     "build": "vite build",
     "preview": "vite preview",
     "fetch-bin": "node scripts/fetch-bin.cjs",
     "electron:pack": "electron-builder --win --x64 --publish never",
     "dist": "npm run build && npm run fetch-bin && npm run electron:pack",
     "dist:no-fetch": "npm run build && npm run electron:pack",
-    "security:test": "node --check electron/main.cjs && node --check scripts/fetch-bin.cjs && node --check electron/store.cjs && node --test electron/ipc-authorization.test.cjs electron/store.test.cjs electron/app-navigation.test.cjs electron/webview-policy.test.cjs electron/electron-version.test.cjs electron/windows-binary-integrity.test.cjs"
+    "security:test": "node --check electron/main.cjs && node --check scripts/fetch-bin.cjs && node --check electron/store.cjs && node --test electron/ipc-authorization.test.cjs electron/store.test.cjs electron/app-navigation.test.cjs electron/webview-policy.test.cjs electron/electron-version.test.cjs electron/windows-binary-integrity.test.cjs",
+    "typecheck": "tsc --noEmit",
+    "test:renderer": "node --experimental-strip-types --test tests/*.test.ts",
+    "test": "npm run security:test && npm run test:renderer"
   },
   "dependencies": {
     "@types/canvas-confetti": "^1.9.0",
@@ -26,13 +29,15 @@
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "systeminformation": "^5.23.5",
-    "tailwind-merge": "3.4.0"
+    "tailwind-merge": "3.4.0",
+    "three": "0.180.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.1.17",
     "@types/node": "22.19.17",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
+    "@types/three": "0.180.0",
     "@vitejs/plugin-react": "5.1.1",
     "concurrently": "^9.1.2",
     "cross-env": "^7.0.3",
@@ -40,7 +45,7 @@
     "electron-builder": "^26.18.0",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3",
-    "vite": "^7.3.7",
+    "vite": "7.3.8",
     "vite-plugin-singlefile": "2.3.0",
     "wait-on": "^8.0.1"
   },

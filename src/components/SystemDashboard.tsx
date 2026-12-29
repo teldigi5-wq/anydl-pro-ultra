@@ -55,7 +55,7 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ stats }) => {
         icon={<Cpu className="w-4 h-4 text-cyan-400" />}
         label="CPU Load"
         value={`${stats.cpuUsage}%`}
-        subValue={`${stats.activeConnections} active threads`}
+        subValue="System CPU utilization"
         percent={stats.cpuUsage}
         color="bg-cyan-500"
         delay={0}
@@ -73,16 +73,16 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ stats }) => {
         icon={<Wifi className="w-4 h-4 text-emerald-400" />}
         label="Network Speed"
         value={`${stats.networkSpeed} MB/s`}
-        subValue={`Peak: ${(stats.networkSpeed * 1.4).toFixed(1)} MB/s`}
+        subValue="Primary network interface"
         percent={Math.min(100, stats.networkSpeed * 2)}
         color="bg-emerald-500"
         delay={0.2}
       />
       <StatCard
         icon={<Activity className="w-4 h-4 text-blue-400" />}
-        label="Active Connections"
+        label="Active transfers"
         value={`${stats.activeConnections}`}
-        subValue="Concurrent fragment downloads"
+        subValue="Running desktop processes"
         percent={Math.min(100, stats.activeConnections * 10)}
         color="bg-blue-500"
         delay={0.3}
@@ -90,7 +90,7 @@ export const SystemDashboard: React.FC<SystemDashboardProps> = ({ stats }) => {
       <StatCard
         icon={<Thermometer className="w-4 h-4 text-orange-400" />}
         label="System Temp"
-        value={`${stats.temperature}°C`}
+        value={stats.temperature > 0 ? `${stats.temperature}°C` : "Unavailable"}
         subValue={`${stats.diskSpaceGB} GB disk free`}
         percent={Math.min(100, stats.temperature * 2)}
         color="bg-orange-500"

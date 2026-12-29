@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, MotionConfig } from 'framer-motion';
 import { Navbar } from './components/Navbar';
 import { VideoAnalyzer } from './components/VideoAnalyzer';
 import { BuiltInBrowser } from './components/BuiltInBrowser';
 import { AgentsHub } from './components/AgentsHub';
 import { WindowsBridgeModal } from './components/WindowsBridgeModal';
 import { DownloadQueue } from './components/DownloadQueue';
-import { ParticleBackground } from './components/ParticleBackground';
+import { CommandPalette } from './components/CommandPalette';
+import { selectQueuedTasks } from './lib/transferModel';
 import { SystemDashboard } from './components/SystemDashboard';
 import { SpeedBoosterPanel } from './components/SpeedBoosterPanel';
 import { BatchDownloader } from './components/BatchDownloader';
@@ -79,7 +80,32 @@ function agentForLog(message: string): { agentName: AgentLog['agentName']; agent
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('analyzer');
-  const [isWindowsConnected] = useState<boolean>(isElectron);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [pendingSection, setPendingSection] = useState<string | null>(null);
+  const goToSection = useCallback((section: string) => { setActiveTab('analyzer'); setPendingSection(section); }, []);
+  useEffect(() => {
+    if (activeTab !== 'analyzer' || !pendingSection) return;
+    const timer = window.setInterval(() => {
+      const target = document.getElementById(pendingSection);
+      if (target) {
+        target.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
+        target.focus({ preventScroll: true });
+        setPendingSection(null);
+      }
+    }, 80);
+    const timeout = window.setTimeout(() => setPendingSection(null), 1500);
+    return () => { window.clearInterval(timer); window.clearTimeout(timeout); };
+  }, [activeTab, pendingSection]);
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault(); setCommandOpen(value => !value);
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, []);
+  const isWindowsConnected = isElectron;
   const [currentVideo, setCurrentVideo] = useState<VideoAnalysisResult | null>(null);
   const [userSpeedMbps, setUserSpeedMbps] = useState<number>(100);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -304,7 +330,7 @@ export default function App() {
   // -------------------------------------------------------------------
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key === 'v') {
+      if (e.ctrlKey && e.key === 'v' && !(e.target instanceof HTMLElement && (e.target.matches('input, textarea') || e.target.isContentEditable)) && !document.querySelector('dialog[open]')) {
         setTimeout(async () => {
           try {
             const text = await navigator.clipboard.readText();
@@ -365,15 +391,7 @@ export default function App() {
   // the next queued task — highest priority first — and actually start it.
   // -------------------------------------------------------------------
   useEffect(() => {
-    const activeCount = tasks.filter(t => t.status === 'downloading' || t.status === 'merging').length;
-    const freeSlots = maxConcurrent - activeCount;
-    if (freeSlots <= 0) return;
-
-    const priorityOrder: Record<DownloadTask['priority'], number> = { urgent: 0, high: 1, normal: 2, low: 3 };
-    const queued = tasks
-      .filter(t => t.status === 'queued' && !promotedIdsRef.current.has(t.id))
-      .sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority]);
-    const toPromote = queued.slice(0, freeSlots);
+    const toPromote = selectQueuedTasks(tasks, maxConcurrent, promotedIdsRef.current);
     if (toPromote.length === 0) return;
 
     toPromote.forEach(t => promotedIdsRef.current.add(t.id));
@@ -385,13 +403,13 @@ export default function App() {
     setTasks(prev => prev.map(t => toPromote.some(p => p.id === t.id) ? { ...t, status: 'downloading' } : t));
     toPromote.forEach(t => {
       const params = taskParamsRef.current.get(t.id);
-      if (!params) return;
-      api.startDownload(params).then((res) => {
-        if (!res.ok) {
-          addToast('Could not reach the download engine.', 'error');
-          setTasks(prev => prev.map(x => x.id === t.id ? { ...x, status: 'error', errorMessage: 'Engine unavailable' } : x));
-        }
-      });
+      const fail = () => {
+        promotedIdsRef.current.delete(t.id);
+        addToast('Could not start the download engine.', 'error');
+        setTasks(prev => prev.map(x => x.id === t.id ? { ...x, status: 'error', errorMessage: 'Engine unavailable' } : x));
+      };
+      if (!params) { fail(); return; }
+      api.startDownload(params).then(res => { if (!res.ok) fail(); }).catch(fail);
     });
   }, [tasks, maxConcurrent, addToast]);
 
@@ -430,8 +448,6 @@ export default function App() {
 
     const outputFormat: DownloadTask['outputFormat'] = opts.extractAudio ? 'mp3' : (format.ext as any || 'mp4');
 
-    const activeCount = tasks.filter(t => t.status === 'downloading' || t.status === 'merging').length;
-    const willQueue = activeCount >= maxConcurrent;
 
     const newTask: DownloadTask = {
       id, videoId: video.id, url: video.url, title: video.title,
@@ -439,7 +455,7 @@ export default function App() {
       selectedFormatId: format.formatId, resolution: format.resolution,
       videoCodec: format.videoCodec, audioCodec: format.audioCodec, crf,
       outputFormat,
-      status: willQueue ? 'queued' : 'downloading',
+      status: 'queued',
       progressPercent: 0,
       downloadSpeedMbps: 0,
       totalSizeMB: totalMB,
@@ -447,8 +463,7 @@ export default function App() {
       etaSeconds: eta,
       options: opts,
       logs: [`[engine] Queued: ${video.title}`, `[engine] Format: ${format.resolution} (${format.videoCodec}/${format.audioCodec})`,
-        `[engine] Subtitle tracks detected: ${subTracks.length ? subTracks.map(t => t.languageCode).join(', ') : 'none'}`,
-        ...(willQueue ? [`[engine] Waiting — ${activeCount}/${maxConcurrent} concurrent slots in use.`] : [])],
+        `[engine] Subtitle tracks detected: ${subTracks.length ? subTracks.map(t => t.languageCode).join(', ') : 'none'}`],
       priority: 'normal',
       startedAt: new Date()
     };
@@ -466,20 +481,10 @@ export default function App() {
     };
     taskParamsRef.current.set(id, startParams);
 
-    setTasks(prev => [newTask, ...prev]);
-    addToast(willQueue ? `Queued (waiting for a free slot): ${video.title.slice(0, 40)}...` : `Started downloading: ${video.title.slice(0, 40)}...`, willQueue ? 'info' : 'success');
-    setActiveTab('analyzer');
-
-    if (!willQueue) {
-      promotedIdsRef.current.add(id);
-      api.startDownload(startParams).then((res) => {
-        if (!res.ok) {
-          addToast('Could not reach the download engine. Are you running the desktop app?', 'error');
-          setTasks(prev => prev.map(t => t.id === id ? { ...t, status: 'error', errorMessage: 'Engine unavailable' } : t));
-        }
-      });
-    }
-  }, [getEffectiveOptions, userSpeedMbps, selectedSubLanguages, burnInSubtitles, smartTools, addToast]);
+    setTasks(prev => [...prev, newTask]);
+    addToast(`Queued: ${video.title.slice(0, 40)}`, 'info');
+    goToSection('transfer-queue');
+  }, [getEffectiveOptions, userSpeedMbps, selectedSubLanguages, burnInSubtitles, smartTools, addToast, useAria2, globalLimitRateKBps, goToSection]);
 
   const handleBatchAdd = useCallback((urls: string[]) => {
     const newItems: BatchDownloadItem[] = urls.map(url => ({
@@ -515,41 +520,34 @@ export default function App() {
     setActiveTab('analyzer');
   }, [batchItems, handleStartDownload, addToast]);
 
-  const handleTogglePause = useCallback((id: string) => {
-    setTasks(prev => prev.map(t => {
-      if (t.id !== id) return t;
-      if (t.status === 'downloading' || t.status === 'merging') {
-        api.pauseDownload(id);
-        return { ...t, status: 'paused', logs: [...t.logs, '[engine] Paused — the partial file is kept and resumed on continue.'] };
-      }
-      if (t.status === 'paused' || t.status === 'error') {
-        const params = taskParamsRef.current.get(id);
-        if (params) {
-          api.resumeDownload(params).then((res) => {
-            if (!res.ok) addToast('Could not resume — desktop app not reachable.', 'error');
-          });
-        }
-        return { ...t, status: 'downloading', logs: [...t.logs, '[engine] Resuming from partial file...'] };
-      }
-      return t;
-    }));
-  }, [addToast]);
+  const handleTogglePause = useCallback(async (id: string) => {
+    const task = tasks.find(t => t.id === id);
+    if (!task) return;
+    if (task.status === 'downloading' || task.status === 'merging') {
+      try {
+        const result = await api.pauseDownload(id);
+        if (!result.ok) addToast('Transfer could not be paused.', 'error');
+        // Only the engine close event releases the concurrency slot.
+      } catch { addToast('Transfer could not be paused.', 'error'); }
+      return;
+    }
+    if ((task.status === 'paused' || task.status === 'error') && taskParamsRef.current.has(id)) {
+      promotedIdsRef.current.delete(id);
+      setTasks(prev => prev.map(t => t.id === id ? { ...t, status: 'queued', errorMessage: undefined, downloadSpeedMbps: 0 } : t));
+    }
+  }, [tasks, addToast]);
 
   const handleRetryWithUpdate = useCallback(async (task: DownloadTask) => {
-    addToast('Updating yt-dlp before retrying...', 'info');
-    const res = await api.updateYtDlp();
-    setTasks(prev => prev.map(t => t.id === task.id ? {
-      ...t, status: 'downloading',
-      logs: [...t.logs, `[engine] ${res.message || (res.ok ? 'yt-dlp updated.' : 'Update check finished.')}`, '[engine] Retrying download...']
-    } : t));
-    const params = taskParamsRef.current.get(task.id);
-    if (params) {
-      api.resumeDownload(params).then((r) => {
-        if (!r.ok) addToast('Could not retry — desktop app not reachable.', 'error');
-      });
-    } else {
-      addToast('Could not find original download parameters to retry.', 'error');
-    }
+    if (!taskParamsRef.current.has(task.id)) { addToast('Original transfer parameters unavailable.', 'error'); return; }
+    addToast('Checking yt-dlp update before retrying…', 'info');
+    try {
+      const result = await api.updateYtDlp();
+      promotedIdsRef.current.delete(task.id);
+      setTasks(prev => prev.map(t => t.id === task.id && t.status === 'error' ? {
+        ...t, status: 'queued', errorMessage: undefined, downloadSpeedMbps: 0,
+        logs: [...t.logs, result.message || 'Update check finished.']
+      } : t));
+    } catch { addToast('Update check failed. Try resuming manually.', 'error'); }
   }, [addToast]);
 
   const handleRemoveTask = useCallback((id: string) => {
@@ -600,9 +598,19 @@ export default function App() {
   useEffect(() => { if (settingsLoaded) api.setSetting('smartTools', smartTools); }, [smartTools, settingsLoaded]);
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen flex flex-col relative theme-surface"
       style={{ background: 'var(--bg-primary)', color: 'var(--text-primary)' }}>
-      <ParticleBackground />
+      <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} commands={[
+        { label: 'New download', description: 'Analyze a supported media URL', run: () => goToSection('analyze-link') },
+        { label: 'Transfer queue', description: 'Inspect, pause or retry transfers', run: () => goToSection('transfer-queue') },
+        { label: 'Batch downloads', description: 'Analyze multiple URLs', run: () => goToSection('batch-downloads') },
+        { label: 'Media tools', description: 'Speed, subtitles and processing', run: () => goToSection('media-tools') },
+        { label: 'Browser', description: 'Open embedded browser', run: () => setActiveTab('browser') },
+        { label: 'AI agents', description: 'Open AI workspace', run: () => setActiveTab('agents') },
+        { label: 'Desktop engine', description: 'Inspect native integration', run: () => setActiveTab('bridge') },
+        { label: 'Settings', description: 'Themes, folders and preferences', run: () => setActiveTab('settings') }
+      ]} />
 
       <div className="relative z-10 flex flex-col min-h-screen">
         <ToastSystem toasts={toasts} onRemove={removeToast} />
@@ -610,15 +618,8 @@ export default function App() {
           activeTab={activeTab}
           setActiveTab={setActiveTab}
           isWindowsConnected={isWindowsConnected}
-          setIsWindowsConnected={() => { /* engine connection is automatic in the desktop app */ }}
           activeDownloads={tasks.filter(t => t.status === 'downloading').length}
-          networkSpeed={systemStats.networkSpeed}
-          activeTheme={activeTheme}
-          onThemeChange={(id) => {
-            setActiveTheme(id);
-            api.setSetting('theme', id);
-            addToast(`Theme switched: ${id}`, 'info');
-          }}
+          onCommand={() => setCommandOpen(true)}
         />
 
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
@@ -632,8 +633,18 @@ export default function App() {
                 transition={{ duration: 0.3 }}
                 className="space-y-8"
               >
-                <HeroBanner />
+                <HeroBanner tasks={tasks} connected={isWindowsConnected} theme={activeTheme} hardwareDisabled={!settingsLoaded || disableHardwareAcceleration} onNavigate={goToSection} onCommand={() => setCommandOpen(true)} />
+                <div className="studio-jumps" aria-label="Workspace shortcuts">
+                  {[['analyze-link','Analyze URL'],['transfer-queue','Transfer queue'],['batch-downloads','Batch downloads'],['media-tools','Media tools']].map(([id,label]) => <button key={id} onClick={() => goToSection(id)}>{label}</button>)}
+                </div>
+                <section id="analyze-link" className="studio-section" tabIndex={-1}>
+                  <VideoAnalyzer currentVideo={currentVideo} onSelectVideo={setCurrentVideo} onStartDownload={handleStartDownload} userSpeedMbps={userSpeedMbps} setUserSpeedMbps={setUserSpeedMbps} />
+                </section>
+                <section id="transfer-queue" className="studio-section" tabIndex={-1}>
+                  <DownloadQueue tasks={tasks} onRemoveTask={handleRemoveTask} onTogglePause={handleTogglePause} onPriorityChange={handlePriorityChange} onOpenFolder={handleOpenFolder} onRetryWithUpdate={handleRetryWithUpdate} />
+                </section>
                 <SystemDashboard stats={systemStats} />
+                <section id="media-tools" className="studio-section space-y-5" tabIndex={-1}>
                 <SpeedBoosterPanel
                   activeProfile={speedProfile}
                   onSelectProfile={(p) => {
@@ -661,6 +672,8 @@ export default function App() {
                   setSelectedLanguages={setSelectedSubLanguages}
                 />
                 <SmartToolbox tools={smartTools} setTools={setSmartTools} previewThumbnail={currentVideo?.thumbnailUrl} />
+                </section>
+                <section id="batch-downloads" className="studio-section" tabIndex={-1}>
                 <BatchDownloader
                   items={batchItems}
                   onAddItems={handleBatchAdd}
@@ -668,23 +681,7 @@ export default function App() {
                   onAnalyzeAll={handleBatchAnalyze}
                   onDownloadAll={handleBatchDownload}
                 />
-                <VideoAnalyzer
-                  currentVideo={currentVideo}
-                  onSelectVideo={setCurrentVideo}
-                  onStartDownload={handleStartDownload}
-                  userSpeedMbps={userSpeedMbps}
-                  setUserSpeedMbps={setUserSpeedMbps}
-                />
-                <div className="pt-6 border-t border-slate-800/80">
-                  <DownloadQueue
-                    tasks={tasks}
-                    onRemoveTask={handleRemoveTask}
-                    onTogglePause={handleTogglePause}
-                    onPriorityChange={handlePriorityChange}
-                    onOpenFolder={handleOpenFolder}
-                    onRetryWithUpdate={handleRetryWithUpdate}
-                  />
-                </div>
+                </section>
               </motion.div>
             )}
 
@@ -810,7 +807,7 @@ export default function App() {
             <div className="flex items-center gap-3">
               <span className="flex items-center gap-1.5 text-cyan-400 font-bold">
                 <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                AnyDL Studio v6.0 Windows Ultra
+                AnyDL Studio · v7
               </span>
               <span className="text-slate-600">|</span>
               <span>yt-dlp + FFmpeg + Auto-Subs + Themes</span>
@@ -841,5 +838,6 @@ export default function App() {
         />
       </div>
     </div>
+    </MotionConfig>
   );
 }

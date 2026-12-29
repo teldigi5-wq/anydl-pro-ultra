@@ -514,6 +514,7 @@ function findLikelyOutputFile(dir, taskId) {
 }
 
 function startDownload(id, params, settings, onEvent) {
+  if (activeProcs.has(id)) throw new Error('Transfer already running');
   const { ytdlp, ffmpeg } = getPaths(settings);
   const args = buildDownloadArgs(params);
   onEvent({ id, type: 'log', message: `[engine] ${path.basename(ytdlp.path)} ${args.join(' ')}` });
@@ -538,7 +539,7 @@ function startDownload(id, params, settings, onEvent) {
   let buffer = '';
 
   const handleLine = (line) => {
-    if (!line) return;
+    if (!line || activeProcs.get(id)?.proc !== proc) return;
     onEvent({ id, type: 'log', message: line });
     if (/^ERROR:|^\[error\]/i.test(line)) lastErrorLine = line;
 
@@ -551,7 +552,7 @@ function startDownload(id, params, settings, onEvent) {
     if (destMatch) lastFilePath = destMatch[1];
 
     if (ALREADY_RE.test(line)) {
-      onEvent({ id, type: 'status', status: 'completed', message: 'Already downloaded', filePath: lastFilePath });
+      // Process exit, not a progress line, releases the transfer slot.
       return;
     }
 
@@ -593,8 +594,9 @@ function startDownload(id, params, settings, onEvent) {
 
   proc.on('close', (code) => {
     const entry = activeProcs.get(id);
+    if (!entry || entry.proc !== proc) return;
     activeProcs.delete(id);
-    if (entry && entry.pausedByUser) {
+    if (entry.pausedByUser) {
       onEvent({ id, type: 'status', status: 'paused', message: 'Paused by user' });
       return;
     }
@@ -618,6 +620,7 @@ function startDownload(id, params, settings, onEvent) {
   });
 
   proc.on('error', (err) => {
+    if (activeProcs.get(id)?.proc !== proc) return;
     activeProcs.delete(id);
     onEvent({ id, type: 'error', status: 'error', message: err.message });
   });
@@ -841,5 +844,6 @@ module.exports = {
   cancelDownload,
   pauseDownload,
   isActive,
+  activeCount: () => activeProcs.size,
   getPaths
 };

@@ -234,7 +234,7 @@ function startSystemStats() {
         ramUsedGB: Number((mem.active / (1024 ** 3)).toFixed(1)),
         ramTotalGB: Number((mem.total / (1024 ** 3)).toFixed(1)),
         networkSpeed: Number(networkSpeedMBps.toFixed(2)),
-        activeConnections: engine.isActive ? undefined : 0,
+        activeConnections: engine.activeCount(),
         diskSpaceGB: Math.round(diskFree),
         temperature: temp && typeof temp.main === 'number' && temp.main > 0 ? Math.round(temp.main) : 0
       });
