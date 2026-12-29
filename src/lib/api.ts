@@ -8,6 +8,7 @@ export interface EngineInfo {
   ffmpegBundled: boolean;
   ffmpegVersion: string | null;
   ffprobePath: string;
+  ffprobeVersion: string | null;
 }
 
 export interface AppSettings {
@@ -43,6 +44,8 @@ export interface DownloadStartTask {
   id: string;
   url: string;
   formatSelector: string;
+  expectedDurationSeconds?: number;
+  streams?: { id: string; bytes: number | null; exact: boolean }[];
   container: string;
   crf: number;
   embedThumbnail: boolean;
@@ -64,10 +67,13 @@ export interface DownloadEvent {
   id: string;
   type: 'log' | 'progress' | 'status' | 'complete' | 'error';
   message?: string;
-  percent?: number;
-  totalMB?: number;
+  percent?: number | null;
+  totalMB?: number | null;
+  totalExact?: boolean;
+  finalSizeMB?: number;
+  processingProgress?: number;
   downloadedMB?: number;
-  speedMBps?: number;
+  speedMBps?: number | null;
   eta?: string | null;
   status?: string;
   filePath?: string | null;

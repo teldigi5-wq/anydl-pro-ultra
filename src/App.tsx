@@ -106,6 +106,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handler);
   }, []);
   const isWindowsConnected = isElectron;
+  const [engineReady, setEngineReady] = useState<boolean | null>(null);
   const [currentVideo, setCurrentVideo] = useState<VideoAnalysisResult | null>(null);
   const [userSpeedMbps, setUserSpeedMbps] = useState<number>(100);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -196,14 +197,15 @@ export default function App() {
       setSettingsLoaded(true);
       api.getHistory().then(setHistory);
 
-      const info = await api.getEngineInfo();
+      const info = await api.getEngineInfo().catch(() => null);
+      setEngineReady(!!(info?.ytdlpVersion && info?.ffmpegVersion && info?.ffprobeVersion));
       const nowTs = new Date().toLocaleTimeString();
       if (info) {
         setAgentLogs(prev => [...prev, {
           id: 'engine-info-' + Date.now(), timestamp: nowTs,
           agentName: 'ScoutAgent', agentRole: 'Recon Specialist',
-          message: `Engine ready — yt-dlp ${info.ytdlpVersion || 'unknown'} (${info.ytdlpBundled ? 'bundled' : 'system'}), ffmpeg ${info.ffmpegBundled ? 'bundled' : 'system'}.`,
-          status: 'success'
+          message: `Engine ${info.ytdlpVersion && info.ffmpegVersion && info.ffprobeVersion ? 'ready' : 'incomplete — check Engine tab'} — yt-dlp ${info.ytdlpVersion || 'unknown'} (${info.ytdlpBundled ? 'bundled' : 'system'}), ffmpeg ${info.ffmpegBundled ? 'bundled' : 'system'}.`,
+          status: info.ytdlpVersion && info.ffmpegVersion && info.ffprobeVersion ? 'success' : 'warning'
         }]);
       } else {
         setAgentLogs(prev => [...prev, {
@@ -271,18 +273,20 @@ export default function App() {
             ...next,
             status: 'downloading',
             progressPercent: progress.percent ?? next.progressPercent,
-            totalSizeMB: progress.totalMB ?? next.totalSizeMB,
+            progressUnknown: progress.percent == null,
+            totalSizeMB: progress.totalMB ?? 0,
+            sizeKind: progress.totalMB == null ? "unknown" : progress.totalExact ? "exact" : "estimated",
             downloadedMB: progress.downloadedMB ?? next.downloadedMB,
-            downloadSpeedMbps: progress.speedMBps ?? next.downloadSpeedMbps,
+            downloadSpeedMbps: progress.speedMBps ?? 0,
             etaSeconds: parseEtaToSeconds(progress.eta),
             speedHistory: [...hist]
           };
         }
         for (const evt of immediateForTask) {
-          if (evt.type === 'status') next = { ...next, status: (evt.status as DownloadTask['status']) || next.status };
+          if (evt.type === 'status') next = { ...next, status: (evt.status as DownloadTask['status']) || next.status, processingProgress: evt.processingProgress ?? next.processingProgress, logs: evt.message ? [...next.logs.slice(-59), evt.message] : next.logs, downloadSpeedMbps: 0 };
           else if (evt.type === 'complete') {
             if (notifications) addToast(`Download complete: ${next.title.slice(0, 40)}`, 'success');
-            next = { ...next, status: 'completed', progressPercent: 100, downloadedMB: next.totalSizeMB, filePath: evt.filePath, completedAt: new Date() };
+            next = { ...next, status: 'completed', progressPercent: 100, progressUnknown: false, finalSizeMB: evt.finalSizeMB, outputFormat: evt.filePath?.split('.').pop() || next.outputFormat, totalSizeMB: evt.finalSizeMB ?? next.totalSizeMB, downloadedMB: evt.finalSizeMB ?? next.downloadedMB, sizeKind: evt.finalSizeMB != null ? 'final' : next.sizeKind, downloadSpeedMbps: 0, filePath: evt.filePath, completedAt: new Date() };
             api.getHistory().then(setHistory);
             setAgentLogs(prev => [...prev.slice(-80), {
               id: 'history-' + Date.now(), timestamp: new Date().toLocaleTimeString(),
@@ -431,12 +435,13 @@ export default function App() {
     video: VideoAnalysisResult;
     format: VideoFormatOption;
     crf: number;
+    overrides?: {embedThumbnail: boolean; embedSubtitles: boolean; useSponsorBlock: boolean; extractAudio: boolean};
   }) => {
-    const opts = getEffectiveOptions();
+    const opts = { ...getEffectiveOptions(), ...params.overrides };
     const { video, format, crf } = params;
     const id = 'task-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
 
-    const totalMB = format.exactSizeMB ?? calculateEstimatedSizeMB(format, video.durationSeconds, crf);
+    const totalMB = format.exactSizeMB ?? format.estimatedSizeMB ?? calculateEstimatedSizeMB(format, video.durationSeconds, crf);
     const eta = calculateETASeconds(totalMB, userSpeedMbps);
     const subTracks = detectSubtitlesForPlatform(video.platform, video.subtitlesAvailable);
     // 'all' is now only ever present if the user explicitly picked it in Subtitle
@@ -446,12 +451,12 @@ export default function App() {
       ? ['en.*', 'all']
       : selectedSubLanguages.slice(0, 5).map(l => `${l}.*`);
 
-    const outputFormat: DownloadTask['outputFormat'] = opts.extractAudio ? 'mp3' : (format.ext as any || 'mp4');
+    const outputFormat: DownloadTask['outputFormat'] = opts.extractAudio ? 'mp3' : (format.ext || 'source');
 
 
     const newTask: DownloadTask = {
       id, videoId: video.id, url: video.url, title: video.title,
-      thumbnailUrl: video.thumbnailUrl, platform: video.platform,
+      thumbnailUrl: video.thumbnailUrl, thumbnailUrls: video.thumbnailUrls, platform: video.platform,
       selectedFormatId: format.formatId, resolution: format.resolution,
       videoCodec: format.videoCodec, audioCodec: format.audioCodec, crf,
       outputFormat,
@@ -459,6 +464,8 @@ export default function App() {
       progressPercent: 0,
       downloadSpeedMbps: 0,
       totalSizeMB: totalMB,
+      sizeKind: format.exactSizeMB != null ? "exact" : totalMB > 0 ? "estimated" : "unknown",
+      progressUnknown: totalMB <= 0,
       downloadedMB: 0,
       etaSeconds: eta,
       options: opts,
@@ -470,7 +477,8 @@ export default function App() {
 
     const startParams: DownloadStartTask = {
       id, url: video.url, formatSelector: format.formatId,
-      container: format.ext, crf,
+      expectedDurationSeconds: !video.isLive && !smartTools.trimEnabled && !(opts.useSponsorBlock && video.platform === 'YouTube') ? video.durationSeconds || undefined : undefined,
+      container: opts.extractAudio ? "mp3" : format.ext, crf, streams: format.streams,
       embedThumbnail: opts.embedThumbnail, embedSubtitles: opts.embedSubtitles,
       extractAudio: opts.extractAudio, useSponsorBlock: opts.useSponsorBlock,
       burnInSubtitles, subtitleLangs: subLangs,
@@ -633,7 +641,7 @@ export default function App() {
                 transition={{ duration: 0.3 }}
                 className="space-y-8"
               >
-                <HeroBanner tasks={tasks} connected={isWindowsConnected} theme={activeTheme} hardwareDisabled={!settingsLoaded || disableHardwareAcceleration} onNavigate={goToSection} onCommand={() => setCommandOpen(true)} />
+                <HeroBanner tasks={tasks} connected={isWindowsConnected} onNavigate={goToSection} onCommand={() => setCommandOpen(true)} />
                 <div className="studio-jumps" aria-label="Workspace shortcuts">
                   {[['analyze-link','Analyze URL'],['transfer-queue','Transfer queue'],['batch-downloads','Batch downloads'],['media-tools','Media tools']].map(([id,label]) => <button key={id} onClick={() => goToSection(id)}>{label}</button>)}
                 </div>
@@ -671,7 +679,7 @@ export default function App() {
                   selectedLanguages={selectedSubLanguages}
                   setSelectedLanguages={setSelectedSubLanguages}
                 />
-                <SmartToolbox tools={smartTools} setTools={setSmartTools} previewThumbnail={currentVideo?.thumbnailUrl} />
+                <SmartToolbox tools={smartTools} setTools={setSmartTools} previewThumbnail={currentVideo?.thumbnailUrl} previewThumbnailAlternatives={currentVideo?.thumbnailUrls} />
                 </section>
                 <section id="batch-downloads" className="studio-section" tabIndex={-1}>
                 <BatchDownloader
@@ -807,14 +815,14 @@ export default function App() {
             <div className="flex items-center gap-3">
               <span className="flex items-center gap-1.5 text-cyan-400 font-bold">
                 <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                AnyDL Studio · v7
+                AnyDL Studio · v7.1
               </span>
               <span className="text-slate-600">|</span>
               <span>yt-dlp + FFmpeg + Auto-Subs + Themes</span>
             </div>
             <div className="flex items-center gap-4">
-              <span className={isWindowsConnected ? 'text-emerald-400 font-semibold' : 'text-slate-400'}>
-                {isWindowsConnected ? '● Desktop Engine Ready' : '○ Browser Preview (no engine)'}
+              <span className={isWindowsConnected && engineReady ? 'text-emerald-400 font-semibold' : isWindowsConnected ? 'text-amber-400' : 'text-slate-400'}>
+                {isWindowsConnected ? engineReady === null ? '○ Checking engine' : engineReady ? '● Desktop Engine Ready' : '○ Engine incomplete — check Engine tab' : '○ Browser Preview (no engine)'}
               </span>
               <span className="text-slate-600">•</span>
               <span>

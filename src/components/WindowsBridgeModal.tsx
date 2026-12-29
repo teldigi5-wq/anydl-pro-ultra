@@ -58,6 +58,11 @@ export const WindowsBridgeModal: React.FC = () => {
         </div>
       )}
 
+      {isElectron && !loading && (!info?.ytdlpVersion || !info?.ffmpegVersion || !info?.ffprobeVersion) && (
+        <div role="alert" className="p-4 rounded-2xl bg-amber-950/40 border border-amber-500/30 text-amber-300 text-sm">
+          Required engine components are missing. Reinstall using a verified Windows installer or select a complete system installation. Merging and final-file verification require FFmpeg and FFprobe.
+        </div>
+      )}
       {isElectron && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="rounded-3xl border p-6 space-y-4" style={{ background: 'var(--bg-card)', borderColor: 'var(--border-color)' }}>
@@ -101,6 +106,7 @@ export const WindowsBridgeModal: React.FC = () => {
                 <div className="flex justify-between"><span className="text-slate-400">Version</span><span className="text-white truncate max-w-[220px]">{info?.ffmpegVersion || 'not found'}</span></div>
                 <div className="flex justify-between"><span className="text-slate-400">Source</span><span className={info?.ffmpegBundled ? 'text-emerald-400' : 'text-amber-400'}>{info?.ffmpegBundled ? 'Bundled (zero setup)' : 'System PATH'}</span></div>
                 <div className="text-slate-500 break-all">{info?.ffmpegPath}</div>
+                <div className="flex justify-between"><span>FFprobe</span><span className="truncate max-w-[220px]">{info?.ffprobeVersion || 'not found'}</span></div>
               </div>
             )}
             <p className="text-[10px] text-slate-500 leading-relaxed pt-2 border-t border-slate-800/60">

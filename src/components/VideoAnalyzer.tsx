@@ -1,3 +1,4 @@
+import { MediaThumbnail } from './MediaThumbnail';
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { VideoAnalysisResult, VideoFormatOption } from '../types';
@@ -12,7 +13,7 @@ import {
 interface VideoAnalyzerProps {
   currentVideo: VideoAnalysisResult | null;
   onSelectVideo: (video: VideoAnalysisResult) => void;
-  onStartDownload: (params: { video: VideoAnalysisResult; format: VideoFormatOption; crf: number }) => void;
+  onStartDownload: (params: { video: VideoAnalysisResult; format: VideoFormatOption; crf: number; overrides?: {embedThumbnail: boolean; embedSubtitles: boolean; useSponsorBlock: boolean; extractAudio: boolean} }) => void;
   userSpeedMbps: number;
   setUserSpeedMbps: (val: number) => void;
 }
@@ -51,7 +52,7 @@ export const VideoAnalyzer: React.FC<VideoAnalyzerProps> = ({
     if (!url) return;
     setIsAnalyzing(true);
     setAnalyzeError(null);
-    const res = await api.analyzeUrl(url);
+    const res = await api.analyzeUrl(url).catch(() => ({ ok: false as const, error: "The desktop analyzer is unavailable." }));
     setIsAnalyzing(false);
     if (res.ok) {
       onSelectVideo(res.data);
@@ -79,7 +80,7 @@ export const VideoAnalyzer: React.FC<VideoAnalyzerProps> = ({
   const activeVideo = currentVideo;
   const selectedFormat = activeVideo?.availableFormats.find(f => f.formatId === selectedFormatId) || activeVideo?.availableFormats[0];
 
-  const estimatedSizeMB = activeVideo && selectedFormat ? (selectedFormat.exactSizeMB ?? calculateEstimatedSizeMB(selectedFormat, activeVideo.durationSeconds, crf)) : 0;
+  const estimatedSizeMB = activeVideo && selectedFormat ? (selectedFormat.exactSizeMB ?? selectedFormat.estimatedSizeMB ?? calculateEstimatedSizeMB(selectedFormat, activeVideo.durationSeconds, crf)) : 0;
   const estimatedEtaSeconds = calculateETASeconds(estimatedSizeMB, userSpeedMbps);
 
   const exactCommand = activeVideo && selectedFormat ? generateYtDlpCommand({
@@ -222,8 +223,9 @@ export const VideoAnalyzer: React.FC<VideoAnalyzerProps> = ({
               className="rounded-3xl bg-slate-900/80 border border-slate-800 overflow-hidden shadow-2xl card-3d-hover glass-tilt"
             >
               <div className="relative aspect-video w-full overflow-hidden bg-black group">
-                <img
+                <MediaThumbnail
                   src={activeVideo.thumbnailUrl}
+                  alternatives={activeVideo.thumbnailUrls}
                   alt={activeVideo.title}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                 />
@@ -324,7 +326,7 @@ export const VideoAnalyzer: React.FC<VideoAnalyzerProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <Sliders className="w-5 h-5 text-cyan-400" />
-                <h3 className="text-base font-bold text-white">Video Quality & CRF Tuning</h3>
+                <h3 className="text-base font-bold text-white">Source quality & upscale encoding</h3>
               </div>
               <span className={`text-xs px-3 py-1 rounded-full border font-semibold ${crfInfo.color}`}>
                 CRF {crf}: {crfInfo.label}
@@ -332,10 +334,11 @@ export const VideoAnalyzer: React.FC<VideoAnalyzerProps> = ({
             </div>
 
             <div className="space-y-3">
+              <p className="text-xs text-slate-400">Source downloads preserve the selected stream. CRF controls optional AI upscale re-encoding; it does not change the source download size.</p>
               <div className="flex justify-between items-center text-xs font-mono">
-                <span className="text-purple-400 font-bold">Ultra Quality (CRF 16)</span>
-                <span className="text-emerald-400 font-bold">Standard (CRF 23)</span>
-                <span className="text-orange-400 font-bold">Compact (CRF 32)</span>
+                <span className="text-purple-400 font-bold">High (CRF 16)</span>
+                <span className="text-emerald-400 font-bold">Balanced (CRF 23)</span>
+                <span className="text-orange-400 font-bold">Smaller (CRF 32)</span>
               </div>
               <input
                 type="range" min="16" max="32" step="1"
@@ -347,12 +350,12 @@ export const VideoAnalyzer: React.FC<VideoAnalyzerProps> = ({
 
             <div className="grid grid-cols-3 gap-3 pt-3 border-t border-slate-800/80">
               <div className="p-3 rounded-2xl bg-[#06080d] border border-slate-800 text-center">
-                <span className="text-[10px] text-slate-400 uppercase font-mono block">Estimated Size</span>
-                <span className="text-lg font-black text-cyan-400 font-mono">~{estimatedSizeMB} MB</span>
+                <span className="text-[10px] text-slate-400 uppercase font-mono block">{selectedFormat.exactSizeMB != null ? "Source size" : "Estimated source size"}</span>
+                <span className="text-lg font-black text-cyan-400 font-mono">{estimatedSizeMB > 0 ? (selectedFormat.exactSizeMB != null ? "" : "~") + estimatedSizeMB.toFixed(2) + " MiB" : "Unknown"}</span>
               </div>
               <div className="p-3 rounded-2xl bg-[#06080d] border border-slate-800 text-center">
                 <span className="text-[10px] text-slate-400 uppercase font-mono block">Estimated ETA</span>
-                <span className="text-lg font-black text-emerald-400 font-mono">{formatDuration(estimatedEtaSeconds)}</span>
+                <span className="text-lg font-black text-emerald-400 font-mono">{estimatedSizeMB > 0 ? formatDuration(estimatedEtaSeconds) : "Unknown"}</span>
               </div>
               <div className="p-3 rounded-2xl bg-[#06080d] border border-slate-800 text-center">
                 <span className="text-[10px] text-slate-400 uppercase font-mono block">Video Codec</span>
@@ -378,7 +381,7 @@ export const VideoAnalyzer: React.FC<VideoAnalyzerProps> = ({
             <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
               {activeVideo.availableFormats.map((format) => {
                 const isSelected = format.formatId === selectedFormatId;
-                const sizeEstimate = format.exactSizeMB ?? calculateEstimatedSizeMB(format, activeVideo.durationSeconds, crf);
+                const sizeEstimate = format.exactSizeMB ?? format.estimatedSizeMB ?? calculateEstimatedSizeMB(format, activeVideo.durationSeconds, crf);
 
                 return (
                   <div
@@ -408,7 +411,7 @@ export const VideoAnalyzer: React.FC<VideoAnalyzerProps> = ({
                       </div>
                     </div>
                     <div className="text-right shrink-0 font-mono">
-                      <div className="text-sm font-bold text-cyan-300">~{sizeEstimate} MB</div>
+                      <div className="text-sm font-bold text-cyan-300">{sizeEstimate > 0 ? (format.exactSizeMB != null ? "" : "~") + sizeEstimate.toFixed(2) + " MiB" : "Unknown"}</div>
                       <div className="text-[10px] text-slate-400">
                         V: <span className="text-purple-300 font-semibold uppercase">{format.videoCodec}</span> | A: <span className="text-emerald-300 uppercase">{format.audioCodec}</span>
                       </div>
@@ -451,7 +454,7 @@ export const VideoAnalyzer: React.FC<VideoAnalyzerProps> = ({
               onClick={() => onStartDownload({
                 video: activeVideo,
                 format: selectedFormat,
-                crf
+                crf, overrides: { embedThumbnail, embedSubtitles, useSponsorBlock, extractAudio }
               })}
               disabled={!isElectron}
               className="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-black font-black text-base tracking-wide shadow-xl shadow-emerald-500/25 flex items-center justify-center gap-3 cursor-pointer transition-all duration-300 transform hover:-translate-y-0.5 disabled:opacity-40 disabled:cursor-not-allowed disabled:translate-y-0"

@@ -1,8 +1,8 @@
 {
-  "_notice": "Pinned Windows build assets. Update each URL and SHA-256 together after independent release review; Real-ESRGAN and aria2 SHA-256 values were captured by PR CI run 40272355080, yt-dlp and FFmpeg SHA-256 are GitHub release asset digest values on 2026-10-26. FFmpeg moved to the permanent GyanD/codexffmpeg 9.1 release on 2026-12-04 because BtbN dated autobuilds are pruned.",
+  "_notice": "Pinned Windows build assets. Update each URL and SHA-256 together after independent release review; Real-ESRGAN and aria2 SHA-256 values were captured by PR CI run 40272355080, yt-dlp SHA-256 is the official GitHub release asset digest retrieved 2026-12-29. FFmpeg moved to the permanent GyanD/codexffmpeg 9.1 release on 2026-12-04 because BtbN dated autobuilds are pruned.",
   "ytDlp": {
-    "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.21/yt-dlp.exe",
-    "sha256": "33121d192d706e62f684a06f80918e3f3a8ba52ac3a65213b6951c39c7d9f555"
+    "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe",
+    "sha256": "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6"
   },
   "ffmpeg": {
     "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",

@@ -1,3 +1,4 @@
+import { MediaThumbnail } from './MediaThumbnail';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { VideoAnalysisResult } from '../types';
 import { api, isElectron, DetectedMediaEvent } from '../lib/api';
@@ -300,7 +301,7 @@ export const BuiltInBrowser: React.FC<BuiltInBrowserProps> = ({
           <div className="lg:col-span-7">
             <div className="rounded-3xl border border-slate-800 bg-[#06080d] overflow-hidden shadow-2xl">
               <div className="relative aspect-video bg-black">
-                <img src={result.thumbnailUrl} alt={result.title} className="w-full h-full object-cover" />
+                <MediaThumbnail src={result.thumbnailUrl} alternatives={result.thumbnailUrls} alt={result.title} className="w-full h-full object-cover" />
               </div>
               <div className="p-6 space-y-3">
                 <h3 className="text-lg font-bold text-white">{result.title}</h3>

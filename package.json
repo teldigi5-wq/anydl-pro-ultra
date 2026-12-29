@@ -1,7 +1,7 @@
 {
   "name": "anydl-pro-ultra",
   "private": true,
-  "version": "7.0.0",
+  "version": "7.1.0",
   "description": "AnyDL Pro Ultra — real yt-dlp/ffmpeg powered video downloader desktop app",
   "author": "AnyDL Pro Ultra",
   "type": "module",
@@ -12,13 +12,15 @@
     "build": "vite build",
     "preview": "vite preview",
     "fetch-bin": "node scripts/fetch-bin.cjs",
-    "electron:pack": "electron-builder --win --x64 --publish never",
+    "electron:pack": "node scripts/binary-bundle.cjs resources/bin && electron-builder --win --x64 --publish never && node scripts/binary-bundle.cjs release/win-unpacked/resources/bin",
     "dist": "npm run build && npm run fetch-bin && npm run electron:pack",
     "dist:no-fetch": "npm run build && npm run electron:pack",
-    "security:test": "node --check electron/main.cjs && node --check scripts/fetch-bin.cjs && node --check electron/store.cjs && node --test electron/ipc-authorization.test.cjs electron/store.test.cjs electron/app-navigation.test.cjs electron/webview-policy.test.cjs electron/electron-version.test.cjs electron/windows-binary-integrity.test.cjs",
+    "security:test": "node --check electron/main.cjs && node --check scripts/fetch-bin.cjs && node --check electron/store.cjs && node --test electron/ipc-authorization.test.cjs electron/store.test.cjs electron/app-navigation.test.cjs electron/webview-policy.test.cjs electron/electron-version.test.cjs electron/windows-binary-integrity.test.cjs && node --test scripts/binary-bundle.test.cjs",
     "typecheck": "tsc --noEmit",
     "test:renderer": "node --experimental-strip-types --test tests/*.test.ts",
-    "test": "npm run security:test && npm run test:renderer"
+    "test": "npm run security:test && npm run test:renderer && npm run test:engine",
+    "test:engine": "node --check electron/engine.cjs && node --test electron/media-pipeline.test.cjs",
+    "smoke:media": "node scripts/media-smoke.cjs"
   },
   "dependencies": {
     "@types/canvas-confetti": "^1.9.0",
@@ -29,15 +31,13 @@
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "systeminformation": "^5.23.5",
-    "tailwind-merge": "3.4.0",
-    "three": "0.180.0"
+    "tailwind-merge": "3.4.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.1.17",
     "@types/node": "22.19.17",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
-    "@types/three": "0.180.0",
     "@vitejs/plugin-react": "5.1.1",
     "concurrently": "^9.1.2",
     "cross-env": "^7.0.3",
@@ -47,7 +47,8 @@
     "typescript": "5.9.3",
     "vite": "7.3.8",
     "vite-plugin-singlefile": "2.3.0",
-    "wait-on": "^8.0.1"
+    "wait-on": "^8.0.1",
+    "yauzl": "3.4.0"
   },
   "build": {
     "appId": "com.anydlproultra.app",

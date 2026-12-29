@@ -37,6 +37,9 @@ jobs:
       - name: Test transfer scheduling and telemetry
         run: npm run test:renderer
 
+      - name: Test media engine
+        run: npm run test:engine
+
       - name: Type-check
         run: npm run typecheck
 
@@ -68,6 +71,12 @@ jobs:
 
       - name: Fetch yt-dlp and FFmpeg binaries
         run: npm run fetch-bin
+
+      - name: Verify real local MP4, HLS, and DASH transfers
+        shell: pwsh
+        run: |
+          $env:PATH = "$(Resolve-Path resources/bin);$env:PATH"
+          npm run smoke:media
 
       - name: Build frontend
         run: npm run build

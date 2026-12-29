@@ -1,28 +1,19 @@
-import { memo, useState } from 'react';
+import { memo } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowDown, Command, Activity, Layers, CheckCircle, AlertCircle, Monitor } from 'lucide-react';
+import { ArrowDown, Command, Activity, Layers, CheckCircle, AlertCircle } from 'lucide-react';
 import type { DownloadTask } from '../types';
 import { summarizeTransfers } from '../lib/transferModel';
-import { TransferScene } from './TransferScene';
-import { getTheme, type ThemeId } from '../themes/themeSystem';
 
 interface Props {
   tasks: DownloadTask[];
   connected: boolean;
-  theme: ThemeId;
-  hardwareDisabled: boolean;
   onNavigate: (section: string) => void;
   onCommand: () => void;
 }
 
-export const HeroBanner = memo(function HeroBanner({ tasks, connected, theme, hardwareDisabled, onNavigate, onCommand }: Props) {
+export const HeroBanner = memo(function HeroBanner({ tasks, connected, onNavigate, onCommand }: Props) {
   const summary = summarizeTransfers(tasks);
   const reduced = useReducedMotion();
-  const [graphics, setGraphics] = useState(() => { try { return localStorage.getItem('anydl.graphics') !== 'off'; } catch { return true; } });
-  const accent = getTheme(theme).vars['--accent'];
-  const toggle = () => {
-    setGraphics(prev => { try { localStorage.setItem('anydl.graphics', prev ? 'off' : 'on'); } catch { /* optional preference */ } return !prev; });
-  };
   return (
     <section className="studio-hero">
       <div className="studio-hero-grid" />
@@ -36,11 +27,13 @@ export const HeroBanner = memo(function HeroBanner({ tasks, connected, theme, ha
         </div>
         <small>Only download media you have permission to save.</small>
       </div>
-      <div className="studio-orbit">
-        <div className="studio-orbit-fallback" />
-        <TransferScene activity={summary.active} progress={summary.progress} enabled={graphics && !hardwareDisabled && !reduced} accent={accent} />
-        <div className="studio-orbit-readout"><Activity size={14} /><strong>{summary.speed.toFixed(2)}</strong><span>MB/s · transfers</span></div>
-        <button className="studio-graphics" onClick={toggle} disabled={hardwareDisabled || !!reduced} aria-pressed={graphics && !hardwareDisabled && !reduced} title="Toggle local 3D graphics"><Monitor size={13} />{graphics && !hardwareDisabled && !reduced ? '3D on' : '3D off'}</button>
+      <div className="studio-transfer-summary">
+        <div className="studio-speed-card">
+          <div className="studio-speed-label"><Activity size={16} /> Download throughput</div>
+          <div className="studio-speed-value"><strong>{summary.speed.toFixed(2)}</strong><span>MiB/s</span></div>
+          <p>{summary.active ? `${summary.active} active transfer${summary.active === 1 ? '' : 's'}` : 'No active transfers'}</p>
+          <button className="studio-secondary" onClick={() => onNavigate('transfer-queue')}>View transfer queue</button>
+        </div>
       </div>
       <div className="studio-metrics">
         {[{ label: 'Active', value: summary.active, Icon: Activity }, { label: 'Waiting', value: summary.waiting, Icon: Layers }, { label: 'Completed', value: summary.completed, Icon: CheckCircle }, { label: 'Needs attention', value: summary.errors, Icon: AlertCircle }].map(({label,value,Icon},i) =>

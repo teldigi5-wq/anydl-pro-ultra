@@ -11,15 +11,27 @@
 
 </div>
 
+## Media engine 7.1
+
+- Updated bundled yt-dlp to 2026.12.12 using the official release asset SHA-256; installers continue to verify all native binaries.
+- Real extractor formats (including nonstandard resolutions and direct streams), exact versus estimated source sizes, and optional HEAD size verification for direct media.
+- Structured byte-level transfer events aggregate separate video/audio streams, retain unknown-length states, and verify the actual final file size on disk.
+- Native HLS/DASH and bounded parallel fragments; external aria2 for eligible HTTP transfers, disabled when the user sets a rate cap. Speed depends on the server, network and source; no guaranteed throughput multiplier.
+- Exact task-specific output paths and no unrelated-file success heuristic. The original is kept if optional AI upscaling fails. Hardware H.264 encode candidates (NVENC, Quick Sync, AMF) fall back to libx264; neural processing still needs compatible Real-ESRGAN/Vulkan.
+- Source selection does not transcode by default. CRF applies to optional upscale encoding. VFR input may be normalized to a constant frame rate in that optional path.
+- No DRM bypass or guaranteed support for every site. Use sources you are authorized to download.
+
+Local integration validation used synthetic video served from a loopback HTTP server (MP4, HLS, and DASH with separate audio/video). Run `npm run smoke:media` with yt-dlp, FFmpeg and ffprobe on PATH. Hardware encode and Windows packaging are still verified separately from these local engine tests.
+
 ## Studio 7.0
 
-- Three.js transfer visualization with live activity/progress, an optional graphics toggle, reduced-motion support, context-loss fallback and bounded GPU usage.
+- Compact download-throughput panel derived from actual transfer telemetry; reduced-motion support without a decorative WebGL scene.
 - Download-first workspace, direct section navigation and a searchable **Ctrl+K** command palette.
 - Session transfer metrics derived from real task status, not synthetic speed or success claims.
 - One priority-aware concurrency scheduler for individual downloads, batches, resume and retry. Native process exit releases a slot; duplicate process IDs are rejected.
 - Native Node test suite for scheduling and telemetry, alongside existing security gates.
 
-The renderer remains sandboxed. Electron and the verified binary supply-chain pins are retained intentionally; Vite is patched to 7.3.8 and the transitive Axios dependency is updated. The Three.js dependency and its TypeScript declarations are pinned in the lockfile. The desktop engine is still Windows-oriented.
+The renderer remains sandboxed. Electron and the verified binary supply-chain pins are retained intentionally; Vite is patched to 7.3.8 and the transitive Axios dependency is updated. The desktop engine is still Windows-oriented.
 
 ## At a glance
 
@@ -27,7 +39,7 @@ AnyDL combines a React desktop UI with an Electron main process that invokes **r
 
 | Layer | Implemented approach |
 | --- | --- |
-| Desktop UI | React 19, TypeScript 5, Vite 7, Tailwind CSS, Three.js, Framer Motion |
+| Desktop UI | React 19, TypeScript 5, Vite 7, Tailwind CSS, Framer Motion |
 | Native shell | Electron 44, isolated/sandboxed renderer, preload bridge |
 | Download engine | Local yt-dlp process; structured metadata and progress parsing |
 | Media processing | FFmpeg and optional native tooling |

@@ -421,21 +421,23 @@ trustedHandle('playlist:analyze', async (_e, url) => {
 });
 
 function makeDownloadEventHandler(task, settings) {
-  return (evt) => {
-    send('download:event', evt);
-    if (evt.type === 'complete' && evt.filePath && task.smartTools?.upscaleAI) {
-      engine.runUpscale(task.id, evt.filePath, settings, (uEvt) => send('download:event', uEvt));
+  return async (evt) => {
+    if (evt.type !== 'complete') { send('download:event', evt); return; }
+    let final = evt;
+    if (evt.filePath && task.smartTools?.upscaleAI && !task.extractAudio && task.resolution !== 'Audio Only') {
+      send('download:event', { id: task.id, type:'status', status:'post-processing', processingProgress:0, message:'Preparing AI upscale' });
+      try {
+        const result = await engine.runUpscale(task.id, evt.filePath, settings, (uEvt) => send('download:event', uEvt), task.crf);
+        final = { ...evt, ...result };
+      } catch (error) {
+        send('download:event', { id:task.id,type:'log',message:'[upscale] Original preserved: ' + error.message });
+      }
     }
-    if (evt.type === 'complete') {
-      store.addHistoryEntry({
-        id: task.id,
-        title: task.title || task.url,
-        url: task.url,
-        filePath: evt.filePath || null,
-        resolution: task.resolution || null,
-        completedAt: Date.now()
-      });
-    }
+    store.addHistoryEntry({
+      id: task.id, title: task.title || task.url, url: task.url,
+      filePath: final.filePath || null, resolution: task.resolution || null, completedAt: Date.now()
+    });
+    send('download:event', final);
   };
 }
 
@@ -447,7 +449,7 @@ trustedHandle('download:start', async (_e, task) => {
   const outputDir = settings.downloadPath || await ensureDownloadDir();
   const id = task.id;
   const proxyUrl = settings.proxyEnabled && settings.proxyUrl ? settings.proxyUrl : undefined;
-  const useAria2 = settings.useAria2 !== false;
+  const useAria2 = settings.useAria2 !== false && task.useAria2 !== false;
   engine.startDownload(id, { ...task, outputDir, proxyUrl, useAria2 }, settings, makeDownloadEventHandler(task, settings));
   return { ok: true, id };
 });
@@ -458,7 +460,7 @@ trustedHandle('download:resume', async (_e, task) => {
   const settings = store.getAll();
   const outputDir = settings.downloadPath || await ensureDownloadDir();
   const proxyUrl = settings.proxyEnabled && settings.proxyUrl ? settings.proxyUrl : undefined;
-  const useAria2 = settings.useAria2 !== false;
+  const useAria2 = settings.useAria2 !== false && task.useAria2 !== false;
   engine.startDownload(task.id, { ...task, outputDir, proxyUrl, useAria2 }, settings, makeDownloadEventHandler(task, settings));
   return { ok: true };
 });
