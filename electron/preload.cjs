@@ -63,6 +63,7 @@ contextBridge.exposeInMainWorld('anydl', {
   },
 
   // Real AI agents (BYO API key — Anthropic or free Groq — set in Settings)
+  listLocalModels: () => ipcRenderer.invoke('ai:localModels'),
   checkAiKey: () => ipcRenderer.invoke('ai:checkKey'),
   aiParseIntent: (instruction) => ipcRenderer.invoke('ai:parseIntent', instruction),
   aiExplainError: (logText) => ipcRenderer.invoke('ai:explainError', logText),

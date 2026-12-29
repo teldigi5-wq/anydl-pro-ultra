@@ -11,6 +11,7 @@ export interface EngineInfo {
   ffprobeVersion: string | null;
 }
 
+export type AiProvider = 'groq' | 'anthropic' | 'openrouter' | 'ollama' | 'lmstudio';
 export interface AppSettings {
   downloadPath: string;
   notifications: boolean;
@@ -32,7 +33,9 @@ export interface AppSettings {
   useAria2: boolean;
   anthropicApiKey: string;
   anthropicApiKeyConfigured?: boolean;
-  aiProvider: 'groq' | 'anthropic' | 'openrouter';
+  aiProvider: AiProvider;
+  ollamaModel: string;
+  lmStudioModel: string;
   groqApiKey: string;
   groqApiKeyConfigured?: boolean;
   openrouterApiKey: string;
@@ -165,6 +168,7 @@ interface AnydlBridge {
   getHistory(): Promise<HistoryEntry[]>;
   clearHistory(): Promise<HistoryEntry[]>;
   onClipboardUrl(cb: (url: string) => void): () => void;
+  listLocalModels(): Promise<{ok:boolean; models:string[]; message:string}>;
   checkAiKey(): Promise<{ ok: boolean; message: string }>;
   aiParseIntent(instruction: string): Promise<{ ok: true; data: AiIntent } | { ok: false; error: string }>;
   aiExplainError(logText: string): Promise<{ ok: true; data: string } | { ok: false; error: string }>;
@@ -285,6 +289,10 @@ export const api = {
   onClipboardUrl(cb: (url: string) => void) {
     if (!window.anydl) return () => {};
     return window.anydl.onClipboardUrl(cb);
+  },
+  async listLocalModels() {
+    if (!window.anydl) return {ok:false, models:[] as string[], message:'Local AI requires the desktop app.'};
+    return window.anydl.listLocalModels();
   },
   async checkAiKey() {
     if (!window.anydl) return { ok: false, message: 'Not running inside the desktop app.' };

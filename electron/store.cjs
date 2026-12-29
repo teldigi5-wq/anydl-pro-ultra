@@ -24,6 +24,7 @@ const DEFAULTS = {
     watermarkRemove: false,
     noiseReduction: false,
     upscaleAI: false,
+    upscaleScale: 2,
     splitByChapters: false,
     keepOriginalAudio: false,
     multiAudioTracks: false
@@ -36,6 +37,8 @@ const DEFAULTS = {
   useAria2: true,
   anthropicApiKey: '',
   aiProvider: 'groq',
+  ollamaModel: '',
+  lmStudioModel: '',
   groqApiKey: '',
   openrouterApiKey: '',
   disableHardwareAcceleration: false
@@ -135,6 +138,8 @@ function getPublic() {
 function set(key, value) {
   if (!Object.prototype.hasOwnProperty.call(DEFAULTS, key)) return getPublic();
   const data = getAll();
+  if (key === 'aiProvider' && !['groq','anthropic','openrouter','ollama','lmstudio'].includes(value)) return getPublic();
+  if (['ollamaModel','lmStudioModel'].includes(key) && value !== '' && !require('./local-ai.cjs').safeModel(value)) return getPublic();
   if (SECRET_KEYS.includes(key)) {
     if (typeof value !== 'string' || value.length > 4096) return getPublic();
     // Clearing/replacing a key must remove obsolete encrypted state.

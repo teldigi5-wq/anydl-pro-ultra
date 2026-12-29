@@ -26,7 +26,7 @@ import {
 import { calculateEstimatedSizeMB, calculateETASeconds } from './utils/qualityEngine';
 import { detectSubtitlesForPlatform } from './utils/subtitleEngine';
 import { applyTheme, loadSavedTheme, ThemeId } from './themes/themeSystem';
-import { api, isElectron, DownloadEvent, DownloadStartTask } from './lib/api';
+import { api, isElectron, DownloadEvent, DownloadStartTask, type AiProvider } from './lib/api';
 
 const DEFAULT_SPEED_PROFILE: SpeedProfile = {
   name: 'Turbo', concurrentFragments: 8, bufferSize: 4096, retries: 8,
@@ -154,7 +154,9 @@ export default function App() {
   const [globalLimitRateKBps, setGlobalLimitRateKBpsState] = useState(0);
   const [proxyEnabled, setProxyEnabledState] = useState(false);
   const [useAria2, setUseAria2State] = useState(true);
-  const [aiProvider, setAiProviderState] = useState<'groq' | 'anthropic' | 'openrouter'>('groq');
+  const [aiProvider, setAiProviderState] = useState<AiProvider>('groq');
+  const [ollamaModel, setOllamaModelState] = useState('');
+  const [lmStudioModel, setLmStudioModelState] = useState('');
   const [groqApiKey, setGroqApiKeyState] = useState('');
   const [openrouterApiKey, setOpenrouterApiKeyState] = useState('');
   const [anthropicApiKey, setAnthropicApiKeyState] = useState('');
@@ -184,7 +186,9 @@ export default function App() {
         setGlobalLimitRateKBpsState(settings.globalLimitRateKBps || 0);
         setProxyEnabledState(!!settings.proxyEnabled);
         setUseAria2State(settings.useAria2 !== false);
-        setAiProviderState(['groq','anthropic','openrouter'].includes(settings.aiProvider) ? settings.aiProvider : 'groq');
+        setAiProviderState(['groq','anthropic','openrouter','ollama','lmstudio'].includes(settings.aiProvider) ? settings.aiProvider : 'groq');
+        setOllamaModelState(settings.ollamaModel || '');
+        setLmStudioModelState(settings.lmStudioModel || '');
         // The settings IPC intentionally never returns saved provider API keys.
         setGroqApiKeyState('');
         setOpenrouterApiKeyState('');
@@ -435,7 +439,8 @@ export default function App() {
     video: VideoAnalysisResult;
     format: VideoFormatOption;
     crf: number;
-    overrides?: {embedThumbnail: boolean; embedSubtitles: boolean; useSponsorBlock: boolean; extractAudio: boolean};
+    overrides?: Partial<{embedThumbnail: boolean; embedSubtitles: boolean; useSponsorBlock: boolean; extractAudio: boolean}>;
+    requestedLanguages?: string[];
   }) => {
     const opts = { ...getEffectiveOptions(), ...params.overrides };
     const { video, format, crf } = params;
@@ -447,9 +452,10 @@ export default function App() {
     // 'all' is now only ever present if the user explicitly picked it in Subtitle
     // Studio — requesting every language in one go is what triggers YouTube's
     // 429 rate limit, so even then we cap it rather than blindly requesting ~140.
-    const subLangs = selectedSubLanguages.includes('all')
+    const languages = params.requestedLanguages?.length ? params.requestedLanguages : selectedSubLanguages;
+    const subLangs = languages.includes('all')
       ? ['en.*', 'all']
-      : selectedSubLanguages.slice(0, 5).map(l => `${l}.*`);
+      : languages.slice(0, 5).map(l => `${l}.*`);
 
     const outputFormat: DownloadTask['outputFormat'] = opts.extractAudio ? 'mp3' : (format.ext || 'source');
 
@@ -591,7 +597,9 @@ export default function App() {
   const setGlobalLimitRateKBps = useCallback((n: number) => { setGlobalLimitRateKBpsState(n); api.setSetting('globalLimitRateKBps', n); }, []);
   const setProxyEnabled = useCallback((v: boolean) => { setProxyEnabledState(v); api.setSetting('proxyEnabled', v); }, []);
   const setUseAria2 = useCallback((v: boolean) => { setUseAria2State(v); api.setSetting('useAria2', v); }, []);
-  const setAiProvider = useCallback((v: 'groq' | 'anthropic' | 'openrouter') => { setAiProviderState(v); api.setSetting('aiProvider', v); }, []);
+  const setAiProvider = useCallback((v: AiProvider) => { setAiProviderState(v); api.setSetting('aiProvider', v); }, []);
+  const setOllamaModel = useCallback((v: string) => { setOllamaModelState(v); api.setSetting('ollamaModel', v); }, []);
+  const setLmStudioModel = useCallback((v: string) => { setLmStudioModelState(v); api.setSetting('lmStudioModel', v); }, []);
   const setGroqApiKey = useCallback((v: string) => { setGroqApiKeyState(v); setConfiguredAiKeys(p => ({...p, groqApiKey: !!v})); api.setSetting('groqApiKey', v); }, []);
   const setOpenrouterApiKey = useCallback((v: string) => { setOpenrouterApiKeyState(v); setConfiguredAiKeys(p => ({...p, openrouterApiKey: !!v})); api.setSetting('openrouterApiKey', v); }, []);
   const setAnthropicApiKey = useCallback((v: string) => { setAnthropicApiKeyState(v); setConfiguredAiKeys(p => ({...p, anthropicApiKey: !!v})); api.setSetting('anthropicApiKey', v); }, []);
@@ -729,12 +737,14 @@ export default function App() {
                     setCurrentVideo(video);
                     setActiveTab('analyzer');
                   }}
-                  onStartAgentDownload={(video, chosenCrf, resolutionHint) => {
+                  onStartAgentDownload={(video, chosenCrf, resolutionHint, audioOnly, subtitleLanguages) => {
                     setCurrentVideo(video);
-                    const matched = resolutionHint
-                      ? video.availableFormats.find(f => f.resolution.startsWith(resolutionHint))
-                      : null;
-                    handleStartDownload({ video, format: matched || video.availableFormats[0], crf: chosenCrf });
+                    const matches = video.availableFormats.filter(f => f.resolution !== 'Audio Only');
+                    const matched = audioOnly ? video.availableFormats.find(f => f.resolution === 'Audio Only')
+                      : resolutionHint ? matches.find(f => f.resolution.startsWith(resolutionHint)) || matches.find(f => Number.parseInt(f.resolution) <= Number(resolutionHint)) : null;
+                    const format = matched || matches[0] || video.availableFormats[0];
+                    if (!format) {addToast('No usable formats found.', 'error'); return;}
+                    handleStartDownload({ video, format, crf: chosenCrf, overrides: {extractAudio: !!audioOnly, ...(subtitleLanguages?.length ? {embedSubtitles:true} : {})}, requestedLanguages:subtitleLanguages });
                   }}
                 />
               </motion.div>
@@ -792,6 +802,8 @@ export default function App() {
                   useAria2={useAria2}
                   setUseAria2={setUseAria2}
                   aiProvider={aiProvider}
+                  ollamaModel={ollamaModel} setOllamaModel={setOllamaModel}
+                  lmStudioModel={lmStudioModel} setLmStudioModel={setLmStudioModel}
                   setAiProvider={setAiProvider}
                   groqApiKey={groqApiKey}
                   groqApiKeyConfigured={configuredAiKeys.groqApiKey}
@@ -815,7 +827,7 @@ export default function App() {
             <div className="flex items-center gap-3">
               <span className="flex items-center gap-1.5 text-cyan-400 font-bold">
                 <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                AnyDL Studio · v7.1
+                AnyDL Studio · v7.2
               </span>
               <span className="text-slate-600">|</span>
               <span>yt-dlp + FFmpeg + Auto-Subs + Themes</span>

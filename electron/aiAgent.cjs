@@ -1,5 +1,8 @@
 'use strict';
 const https = require('https');
+const { isLocalProvider, localClient } = require('./local-ai.cjs');
+const { webUrl } = require('./media-pipeline.cjs');
+const { chunkSrt, verifyTranslation, safeLanguage } = require('./subtitle-ai.cjs');
 
 const PROVIDERS = {
   anthropic: {
@@ -62,8 +65,10 @@ const PROVIDERS = {
   }
 };
 
-function callLLM(providerId, apiKey, system, userMessage, maxTokens = 500) {
-  const provider = PROVIDERS[providerId] || PROVIDERS.anthropic;
+function callLLM(providerId, apiKey, system, userMessage, maxTokens = 500, model, structured = false) {
+  if (isLocalProvider(providerId)) return localClient.chat(providerId, model, system, userMessage, maxTokens, structured);
+  if (!Object.prototype.hasOwnProperty.call(PROVIDERS, providerId)) return Promise.reject(new Error('Unknown AI provider.'));
+  const provider = PROVIDERS[providerId];
   return new Promise((resolve, reject) => {
     const body = provider.buildBody(provider.model, system, userMessage, maxTokens);
     const req = https.request({
@@ -94,11 +99,11 @@ function callLLM(providerId, apiKey, system, userMessage, maxTokens = 500) {
   });
 }
 
-async function checkApiKey(providerId, apiKey) {
-  if (!apiKey) return { ok: false, message: 'No API key set.' };
+async function checkApiKey(providerId, apiKey, model) {
+  if (!apiKey && !isLocalProvider(providerId)) return { ok: false, message: 'No API key set.' };
   try {
-    await callLLM(providerId, apiKey, 'Reply with exactly: OK', 'ping', 10);
-    const label = providerId === 'groq' ? 'Groq (free tier)' : providerId === 'openrouter' ? 'OpenRouter (free tier)' : 'Anthropic';
+    await callLLM(providerId, apiKey, 'Reply with exactly: OK', 'ping', 32, model);
+    const label = isLocalProvider(providerId) ? providerId + ' (' + model + ') on loopback' : providerId === 'groq' ? 'Groq (free tier)' : providerId === 'openrouter' ? 'OpenRouter (free tier)' : 'Anthropic';
     return { ok: true, message: `Connected to ${label} API.` };
   } catch (e) {
     return { ok: false, message: e.message };
@@ -116,11 +121,24 @@ Rules:
 - subtitleLanguages: ISO 639-1 codes they mention (e.g. ["en","es"]), else [].
 - reasoning: one short plain-English sentence explaining your extraction, for the user to read.`;
 
-async function parseIntent(providerId, apiKey, instruction) {
-  const raw = await callLLM(providerId, apiKey, INTENT_SYSTEM, instruction, 400);
+function normalizeIntent(value, instruction) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid AI intent.');
+  const explicit = (String(instruction).match(/https?:\/\/[^\s"'<>]+/gi) || []).flatMap(url => {
+    try { return [webUrl(url)]; } catch { return []; }
+  });
+  let url = null;
+  try { const candidate = webUrl(value.url); if (explicit.includes(candidate)) url = candidate; } catch { /* no valid user URL */ }
+  const resolutionHint = ['2160','1440','1080','720','480','360'].includes(value.resolutionHint) ? value.resolutionHint : null;
+  return { url, resolutionHint, crf: typeof value.crf === 'number' && Number.isFinite(value.crf) ? Math.min(32,Math.max(16,Math.round(value.crf))) : null,
+    audioOnly: value.audioOnly === true, subtitleLanguages: Array.isArray(value.subtitleLanguages) ? [...new Set(value.subtitleLanguages.filter(lang => typeof lang === 'string' && /^[a-z]{2}$/.test(lang)))].slice(0,5) : [],
+    reasoning: typeof value.reasoning === 'string' ? value.reasoning.slice(0,280) : 'Parsed the requested download options.' };
+}
+
+async function parseIntent(providerId, apiKey, instruction, model) {
+  const raw = await callLLM(providerId, apiKey, INTENT_SYSTEM, instruction, 600, model, true);
   const cleaned = raw.replace(/^```json\s*|```\s*$/g, '').trim();
   try {
-    return JSON.parse(cleaned);
+    return normalizeIntent(JSON.parse(cleaned), instruction);
   } catch {
     throw new Error('AI response was not valid JSON — try rephrasing your instruction.');
   }
@@ -132,8 +150,8 @@ download. Explain in plain English (3-5 short sentences max) what actually went 
 one concrete thing they can try. No markdown headers, no bullet lists, just plain prose.
 Do not invent details you can't see in the log.`;
 
-async function explainError(providerId, apiKey, logText) {
-  return callLLM(providerId, apiKey, ERROR_SYSTEM, logText.slice(0, 4000), 300);
+async function explainError(providerId, apiKey, logText, model) {
+  return callLLM(providerId, apiKey, ERROR_SYSTEM, logText.slice(0, 4000), 300, model);
 }
 
 const FILENAME_SYSTEM = `You clean up messy video titles into a tidy, filesystem-safe filename
@@ -141,8 +159,8 @@ base (no extension, no quality tag — that gets appended separately). Strip cli
 punctuation/emoji/hashtags, keep the real meaningful title. Reply with ONLY the cleaned
 title text, nothing else.`;
 
-async function suggestFilename(providerId, apiKey, rawTitle) {
-  const result = await callLLM(providerId, apiKey, FILENAME_SYSTEM, rawTitle, 60);
+async function suggestFilename(providerId, apiKey, rawTitle, model) {
+  const result = await callLLM(providerId, apiKey, FILENAME_SYSTEM, rawTitle, 60, model);
   return result.replace(/["*/\\?<>|:]/g, '').trim();
 }
 
@@ -152,20 +170,16 @@ language the user specifies — never translate or alter the sequence numbers or
 (format 00:00:00,000 --> 00:00:00,000). Preserve the exact SRT structure and line breaks. Reply
 with ONLY the translated SRT content, no commentary, no markdown fences.`;
 
-async function translateSubtitles(providerId, apiKey, srtContent, targetLanguageName) {
-  // Real safety cap: very long subtitle files could exceed a reasonable
-  // single request. Truncate with an honest note rather than silently
-  // dropping content or failing outright.
-  const MAX_CHARS = 14000;
-  let content = srtContent;
-  let truncated = false;
-  if (content.length > MAX_CHARS) {
-    content = content.slice(0, MAX_CHARS);
-    truncated = true;
+async function translateSubtitles(providerId, apiKey, srtContent, targetLanguageName, model) {
+  safeLanguage(targetLanguageName);
+  const chunks = chunkSrt(srtContent);
+  const translated = [];
+  for (const content of chunks) {
+    const userMsg = `Target language: ${targetLanguageName}\n\nSRT content:\n${content}`;
+    const result = await callLLM(providerId, apiKey, TRANSLATE_SYSTEM, userMsg, 4000, model);
+    translated.push(verifyTranslation(content,result));
   }
-  const userMsg = `Target language: ${targetLanguageName}\n\nSRT content:\n${content}`;
-  const result = await callLLM(providerId, apiKey, TRANSLATE_SYSTEM, userMsg, 4000);
-  return { translated: result.trim(), truncated };
+  return { translated: translated.map(part=>part.trimEnd()).join('\n\n')+'\n', truncated:false };
 }
 
 const SUMMARY_SYSTEM = `You summarize a video based on its real caption/subtitle text. Write a
@@ -173,13 +187,13 @@ concise 3-5 sentence plain-English summary of what the video actually covers, ba
 provided captions. Do not invent details not present in the captions. No markdown headers, no
 bullet lists, just plain prose.`;
 
-async function summarizeVideo(providerId, apiKey, title, captionText) {
+async function summarizeVideo(providerId, apiKey, title, captionText, model) {
   const MAX_CHARS = 12000;
   const truncated = captionText.length > MAX_CHARS;
   const content = truncated ? captionText.slice(0, MAX_CHARS) : captionText;
   const userMsg = `Video title: ${title}\n\nCaptions:\n${content}`;
-  const result = await callLLM(providerId, apiKey, SUMMARY_SYSTEM, userMsg, 300);
+  const result = await callLLM(providerId, apiKey, SUMMARY_SYSTEM, userMsg, 300, model);
   return { summary: result.trim(), truncated };
 }
 
-module.exports = { checkApiKey, parseIntent, explainError, suggestFilename, translateSubtitles, summarizeVideo };
+module.exports = { normalizeIntent, checkApiKey, parseIntent, explainError, suggestFilename, translateSubtitles, summarizeVideo };

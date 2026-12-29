@@ -5,6 +5,7 @@ import {
   FileText, ToggleLeft, ToggleRight, Download, Globe2, Layers
 } from 'lucide-react';
 import { VideoAnalysisResult } from '../types';
+import { api, isElectron } from '../lib/api';
 import { detectSubtitlesForPlatform, SubtitleTrack } from '../utils/subtitleEngine';
 
 interface SubtitleStudioProps {
@@ -45,6 +46,21 @@ export const SubtitleStudio: React.FC<SubtitleStudioProps> = ({
   setSelectedLanguages
 }) => {
   const [previewTrack, setPreviewTrack] = useState<SubtitleTrack | null>(null);
+  const [subtitleFile,setSubtitleFile] = useState<string | null>(null);
+  const [targetLanguage,setTargetLanguage] = useState('Sinhala');
+  const [translationBusy,setTranslationBusy] = useState(false);
+  const [translationMessage,setTranslationMessage] = useState('');
+  const [translatedFile,setTranslatedFile] = useState<string|null>(null);
+  const translate = async () => {
+    if (!subtitleFile || translationBusy) return;
+    setTranslationBusy(true); setTranslationMessage('Translating and checking subtitle timing…'); setTranslatedFile(null);
+    try {
+      const result = await api.aiTranslateSubtitles(subtitleFile,targetLanguage);
+      if (result.ok) {setTranslatedFile(result.data.outputPath);setTranslationMessage('Translated file saved beside the original. Cue timing verified.');}
+      else setTranslationMessage(result.error);
+    } catch {setTranslationMessage('Translation failed. Original subtitle preserved.');}
+    finally {setTranslationBusy(false);}
+  };
 
   const detectedTracks = useMemo(() => {
     if (!video) return [];
@@ -214,6 +230,21 @@ export const SubtitleStudio: React.FC<SubtitleStudioProps> = ({
           </div>
         </div>
       )}
+
+      {isElectron && <div className="relative z-10 rounded-2xl bg-slate-950/50 border border-slate-700 p-4 space-y-3">
+        <h4 className="text-sm font-bold text-white">AI subtitle translation</h4>
+        <p className="text-xs text-slate-400">Uses the selected AI provider in Settings. Local models keep requests on the local server; cloud providers receive the selected subtitle text.</p>
+        <button type="button" disabled={translationBusy} onClick={async () => {try {const file = await api.chooseSubtitleFile();if (file) {setSubtitleFile(file);setTranslatedFile(null);setTranslationMessage('');}} catch {setTranslationMessage('Could not open subtitle file.');}}} className="rounded-lg px-3 py-2 bg-slate-800 text-xs font-bold text-white">Choose SRT file</button>
+        {subtitleFile && <p className="break-all text-xs text-slate-300">{subtitleFile}</p>}
+        <label className="block text-xs text-slate-400">Target language
+          <select disabled={translationBusy} value={targetLanguage} onChange={e=>setTargetLanguage(e.target.value)} className="mt-1 w-full p-2 rounded-lg bg-slate-950 text-white border border-slate-700">
+            {ALL_LANGS.filter(lang=>lang.code !== 'all').map(lang=><option key={lang.code} value={lang.label}>{lang.label}</option>)}
+          </select>
+        </label>
+        <button type="button" disabled={!subtitleFile || translationBusy} onClick={translate} className="w-full bg-violet-800 rounded-lg py-2 text-xs font-bold text-white disabled:opacity-50">{translationBusy ? 'Translating…' : 'Translate subtitle'}</button>
+        {translationMessage && <p role="status" className="text-xs text-slate-300">{translationMessage}</p>}
+        {translatedFile && <button type="button" onClick={()=>api.showInFolder(translatedFile)} className="text-xs font-bold text-cyan-300">Show translated file</button>}
+      </div>}
 
       {/* Pipeline status */}
       <div className="rounded-2xl bg-[#06080d] border border-slate-800 p-3 relative z-10">

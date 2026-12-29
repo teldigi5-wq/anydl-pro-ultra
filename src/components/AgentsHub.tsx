@@ -10,7 +10,7 @@ interface AgentsHubProps {
   logs: AgentLog[];
   onAddLog: (log: AgentLog) => void;
   onSelectVideoForAnalysis: (video: VideoAnalysisResult) => void;
-  onStartAgentDownload: (video: VideoAnalysisResult, crf: number, resolutionHint?: string | null) => void;
+  onStartAgentDownload: (video: VideoAnalysisResult, crf: number, resolutionHint?: string | null, audioOnly?: boolean, subtitleLanguages?: string[]) => void;
 }
 
 const URL_RE = /(https?:\/\/[^\s"']+)/i;
@@ -93,7 +93,7 @@ export const AgentsHub: React.FC<AgentsHubProps> = ({
   const [aiStatus, setAiStatus] = useState<{ checked: boolean; ok: boolean; message: string }>({ checked: false, ok: false, message: '' });
 
   useEffect(() => {
-    api.checkAiKey().then((res) => setAiStatus({ checked: true, ok: res.ok, message: res.message }));
+    api.checkAiKey().then((res) => setAiStatus({ checked: true, ok: res.ok, message: res.message })).catch(() => setAiStatus({checked:true,ok:false,message:'AI connection failed.'}));
   }, []);
 
   const resolutionLabel = (hint: string | null) => {
@@ -119,6 +119,8 @@ export const AgentsHub: React.FC<AgentsHubProps> = ({
     let url: string | null = null;
     let chosenCrf = 20;
     let resolutionHint: string | null = null;
+    let audioOnly = false;
+    let subtitleLanguages: string[] = [];
 
     if (aiStatus.ok) {
       onAddLog({
@@ -131,6 +133,8 @@ export const AgentsHub: React.FC<AgentsHubProps> = ({
         url = aiRes.data.url;
         if (aiRes.data.crf) chosenCrf = aiRes.data.crf;
         resolutionHint = aiRes.data.resolutionHint;
+        audioOnly = aiRes.data.audioOnly;
+        subtitleLanguages = aiRes.data.subtitleLanguages;
         onAddLog({
           id: 'log-' + Date.now() + '-ai2', timestamp: new Date().toLocaleTimeString(),
           agentName: 'ScoutAgent', agentRole: 'Recon Specialist',
@@ -149,6 +153,7 @@ export const AgentsHub: React.FC<AgentsHubProps> = ({
       const urlMatch = URL_RE.exec(userCommand);
       url = urlMatch ? urlMatch[1] : null;
       const lower = userCommand.toLowerCase();
+      audioOnly = /\b(mp3|audio only|audio-only)\b/i.test(userCommand);
       if (lower.includes('lossless') || lower.includes('archival') || lower.includes('high')) chosenCrf = 17;
       else if (lower.includes('mobile') || lower.includes('small') || lower.includes('compress')) chosenCrf = 28;
     }
@@ -194,7 +199,7 @@ export const AgentsHub: React.FC<AgentsHubProps> = ({
       message: 'Dispatching to the real download engine...', status: 'action'
     });
 
-    onStartAgentDownload(res.data, chosenCrf, resolutionHint);
+    onStartAgentDownload(res.data, chosenCrf, resolutionHint, audioOnly, subtitleLanguages);
     setIsProcessing(false);
     setPrompt('');
   };
@@ -234,7 +239,7 @@ export const AgentsHub: React.FC<AgentsHubProps> = ({
                 aiStatus.ok ? 'text-emerald-300 bg-emerald-950/80 border-emerald-500/40' : 'text-amber-300 bg-amber-950/60 border-amber-500/40'
               }`}>
                 {aiStatus.ok ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Key className="w-3.5 h-3.5" />}
-                {aiStatus.ok ? 'Real AI Connected' : 'No AI key — add a free one in Settings'}
+                {aiStatus.ok ? 'Real AI Connected' : 'AI unavailable — check Settings'}
               </span>
             )}
           </div>
@@ -244,7 +249,7 @@ export const AgentsHub: React.FC<AgentsHubProps> = ({
           <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
             Paste an instruction with a real link. {aiStatus.ok
               ? <>A real AI model (configured in Settings) parses your quality/format intent, then dispatches to the same real yt-dlp/ffmpeg engine as the Downloader tab.</>
-              : <>Without an AI key this falls back to plain keyword matching — add a free Groq key in Settings for real AI-powered parsing.</>}
+              : <>When the selected AI provider is unavailable, this falls back to plain keyword matching. Configure a local model or cloud provider in Settings.</>}
           </p>
         </div>
       </div>

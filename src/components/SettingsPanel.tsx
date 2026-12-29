@@ -4,7 +4,7 @@ import {
   Settings, FolderOpen, Bell, Keyboard, Monitor, HardDrive,
   Download, Zap, Check, Cpu, Clipboard, History, Trash2, FileVideo, Shield, Sparkles
 } from 'lucide-react';
-import { api, isElectron, HistoryEntry } from '../lib/api';
+import { api, isElectron, HistoryEntry, type AiProvider } from '../lib/api';
 
 interface SettingsPanelProps {
   downloadPath: string;
@@ -28,8 +28,12 @@ interface SettingsPanelProps {
   setProxyUrl: (v: string) => void;
   useAria2: boolean;
   setUseAria2: (v: boolean) => void;
-  aiProvider: 'groq' | 'anthropic' | 'openrouter';
-  setAiProvider: (v: 'groq' | 'anthropic' | 'openrouter') => void;
+  aiProvider: AiProvider;
+  ollamaModel: string;
+  setOllamaModel: (v:string) => void;
+  lmStudioModel: string;
+  setLmStudioModel: (v:string) => void;
+  setAiProvider: (v: AiProvider) => void;
   groqApiKey: string;
   groqApiKeyConfigured: boolean;
   setGroqApiKey: (v: string) => void;
@@ -67,6 +71,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   setUseAria2,
   aiProvider,
   setAiProvider,
+  ollamaModel, setOllamaModel, lmStudioModel, setLmStudioModel,
   groqApiKey,
   groqApiKeyConfigured,
   setGroqApiKey,
@@ -81,12 +86,29 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 }) => {
   const [aiCheckResult, setAiCheckResult] = React.useState<{ ok: boolean; message: string } | null>(null);
   const [aiChecking, setAiChecking] = React.useState(false);
+  const [localModels, setLocalModels] = React.useState<string[]>([]);
+  const [discovering, setDiscovering] = React.useState(false);
+  const [localMessage, setLocalMessage] = React.useState('');
+  const isLocal = aiProvider === 'ollama' || aiProvider === 'lmstudio';
+  const selectedModel = aiProvider === 'ollama' ? ollamaModel : lmStudioModel;
+  const selectModel = aiProvider === 'ollama' ? setOllamaModel : setLmStudioModel;
+  React.useEffect(() => {
+    setAiCheckResult(null); setLocalModels([]); setLocalMessage('');
+  }, [aiProvider]);
+  const discoverModels = async () => {
+    setDiscovering(true); setLocalMessage(''); setLocalModels([]);
+    try {
+      const result = await api.listLocalModels();
+      setLocalModels(result.models);
+      setLocalMessage(result.ok && !result.models.length ? 'No compatible local models found. Install or load one in your AI server first.' : result.message);
+    } catch { setLocalMessage('Could not reach the local AI server.'); }
+    finally { setDiscovering(false); }
+  };
   const checkAi = async () => {
-    setAiChecking(true);
-    setAiCheckResult(null);
-    const res = await api.checkAiKey();
-    setAiCheckResult(res);
-    setAiChecking(false);
+    setAiChecking(true); setAiCheckResult(null);
+    try { setAiCheckResult(await api.checkAiKey()); }
+    catch { setAiCheckResult({ok:false,message:'AI connection failed.'}); }
+    finally { setAiChecking(false); }
   };
   const chooseFolder = async () => {
     const picked = await api.chooseFolder();
@@ -232,13 +254,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               <Sparkles className="w-3.5 h-3.5" /> Real AI Agents
             </label>
             <p className="text-[10px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Powers real AI parsing in the Agents Hub and AI error explanations. Bring your own key — it's protected using your OS credential encryption when available,
-              used only by the local main process and sent to the selected provider. <strong>Groq's free tier needs no
-              credit card</strong> and is the easiest way to turn this on at zero cost.
+              Choose a cloud provider or connect to a model running on this computer. Cloud keys are encrypted when supported. Local mode connects only to a loopback server and never falls back to a cloud provider.
             </p>
-            <div className="flex gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <button
                 type="button"
+                disabled={discovering || aiChecking}
                 onClick={() => setAiProvider('groq')}
                 className={`flex-1 px-3 py-2 rounded-xl text-xs font-bold border transition-all ${
                   aiProvider === 'groq' ? 'bg-emerald-950/70 border-emerald-500/50 text-emerald-300' : 'bg-slate-800/50 border-slate-700 text-slate-400'
@@ -248,7 +269,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setAiProvider('openrouter')}
+                disabled={discovering || aiChecking} onClick={() => setAiProvider('openrouter')}
                 className={`flex-1 px-3 py-2 rounded-xl text-xs font-bold border transition-all ${
                   aiProvider === 'openrouter' ? 'bg-violet-950/70 border-violet-500/50 text-violet-300' : 'bg-slate-800/50 border-slate-700 text-slate-400'
                 }`}
@@ -257,14 +278,35 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setAiProvider('anthropic')}
+                disabled={discovering || aiChecking} onClick={() => setAiProvider('anthropic')}
                 className={`flex-1 px-3 py-2 rounded-xl text-xs font-bold border transition-all ${
                   aiProvider === 'anthropic' ? 'bg-cyan-950/70 border-cyan-500/50 text-cyan-300' : 'bg-slate-800/50 border-slate-700 text-slate-400'
                 }`}
               >
                 Anthropic (paid)
               </button>
+              {(['ollama','lmstudio'] as const).map(provider => (
+                <button key={provider} type="button" disabled={discovering || aiChecking}
+                  onClick={() => setAiProvider(provider)}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold border ${aiProvider === provider ? 'bg-cyan-950/70 border-cyan-500/50 text-cyan-300' : 'bg-slate-800/50 border-slate-700 text-slate-400'}`}>
+                  {provider === 'ollama' ? 'Ollama (local)' : 'LM Studio (local)'}
+                </button>
+              ))}
             </div>
+
+            {isLocal && (
+              <div className="space-y-3 rounded-xl border border-slate-700 p-3">
+                <p className="text-xs text-slate-300">Local endpoint: <code>127.0.0.1:{aiProvider === 'ollama' ? '11434' : '1234'}</code>. Start the server and install/load a model separately. {aiProvider === 'ollama' ? 'For offline inference, disable Ollama cloud features.' : 'Use a loopback-only server without API authentication.'}</p>
+                <button type="button" disabled={discovering || aiChecking} onClick={discoverModels} className="w-full rounded-lg border border-slate-600 py-2 text-xs font-bold text-cyan-300">{discovering ? 'Discovering…' : 'Refresh installed models'}</button>
+                <label className="block text-xs text-slate-400">Selected model
+                  <select disabled={discovering || aiChecking} value={selectedModel} onChange={e => {selectModel(e.target.value); setAiCheckResult(null);}} className="mt-1 w-full rounded-lg bg-slate-950 border border-slate-700 p-2 text-xs text-white">
+                    <option value="">Choose a model</option>
+                    {[...new Set([selectedModel, ...localModels].filter(Boolean))].map(model => <option key={model} value={model}>{model}</option>)}
+                  </select>
+                </label>
+                {localMessage && <p role="status" className="text-xs text-slate-300">{localMessage}</p>}
+              </div>
+            )}
 
             {aiProvider === 'groq' && (
               <>
@@ -319,7 +361,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <button
               type="button"
               onClick={checkAi}
-              disabled={aiChecking}
+              disabled={aiChecking || discovering || (isLocal && !selectedModel)}
               className="w-full py-2 rounded-xl text-xs font-bold transition-all disabled:opacity-50"
               style={{ background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-color)' }}
             >

@@ -11,6 +11,22 @@
 
 </div>
 
+## Studio 7.2 — local AI and media tools
+
+- Local AI providers: Ollama and LM Studio, using their default IPv4 loopback endpoints. No cloud fallback or API key is required for these local adapters.
+- Discover installed models, choose a model, and test the connection in Settings. Local inference powers natural-language download commands, caption summaries, subtitle translation and other existing AI tools. Internet access may still be needed to obtain the source media/captions.
+- Subtitle translation preserves every SRT cue number and timestamp, processes bounded chunks, validates the result and creates a separate file alongside the selected original. Translation quality depends on the selected model.
+- AI download commands honor audio-only and subtitle language requests; model-generated download URLs must come from the user's instruction.
+- Select 2× or 4× Real-ESRGAN output; the native 4× model is used for both, with Lanczos downsampling for 2×. Output dimensions, duration and audio tracks are checked before publishing; the original is retained. Large inputs are rejected when intermediate dimensions exceed the safety limit. GPU speed and quality are hardware/source dependent.
+
+### Set up local AI
+
+**Ollama:** Install from [ollama.com](https://ollama.com/), then pull an appropriate local model (e.g. `ollama pull qwen2.5:3b`). Start Ollama if it is not already running. In AnyDL Settings choose Ollama, discover models, select your installed model and test. The default endpoint is `http://127.0.0.1:11434`. Enable Ollama's local-only mode if you require offline inference.
+
+**LM Studio:** Install from [lmstudio.ai](https://lmstudio.ai/), download/load a local model, then start the local server on port 1234, bound to loopback with authentication disabled. Choose LM Studio in AnyDL, discover models and test the connection. Keep this server private to your own machine.
+
+Model downloads are not bundled. Smaller quantized models are recommended on 6 GB GPUs; actual VRAM needs vary. The adapters support the default local ports, not arbitrary remote servers. Local server fixtures verify protocol behavior, not real model inference or GPU performance.
+
 ## Media engine 7.1
 
 - Updated bundled yt-dlp to 2026.12.12 using the official release asset SHA-256; installers continue to verify all native binaries.

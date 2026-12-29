@@ -25,6 +25,7 @@ export interface SmartToolsState {
   watermarkRegion: WatermarkRegion;
   noiseReduction: boolean;
   upscaleAI: boolean;
+  upscaleScale: 2 | 4;
   splitByChapters: boolean;
   keepOriginalAudio: boolean;
   multiAudioTracks: boolean;
@@ -38,7 +39,7 @@ interface SmartToolboxProps {
 }
 
 const TOOL_DEFS: Array<{
-  key: keyof SmartToolsState;
+  key: Exclude<keyof SmartToolsState, 'upscaleScale' | 'trimStart' | 'trimEnd' | 'watermarkMode' | 'watermarkRegion'>;
   icon: React.ReactNode;
   title: string;
   desc: string;
@@ -129,7 +130,7 @@ export const SmartToolbox: React.FC<SmartToolboxProps> = ({ tools, setTools, pre
     });
   }, []);
 
-  const toggle = (key: keyof SmartToolsState) => {
+  const toggle = (key: typeof TOOL_DEFS[number]['key']) => {
     if (key === 'upscaleAI' && !hasCapableGpu && !tools.upscaleAI) return; // blocked, no capable GPU
     setTools({ ...tools, [key]: !tools[key] });
   };
@@ -273,6 +274,11 @@ export const SmartToolbox: React.FC<SmartToolboxProps> = ({ tools, setTools, pre
         </div>
       )}
 
+      {tools.upscaleAI && <div className="relative z-10 rounded-xl border border-slate-700 p-3 space-y-2">
+        <label className="block text-xs text-slate-300">AI output scale</label>
+        <div className="flex gap-2">{([2,4] as const).map(scale=><button type="button" key={scale} aria-pressed={tools.upscaleScale===scale} onClick={()=>setTools({...tools,upscaleScale:scale})} className={`flex-1 rounded-lg p-2 text-xs font-bold border ${tools.upscaleScale===scale?'border-cyan-400 text-cyan-300':'border-slate-700 text-slate-400'}`}>{scale}×</button>)}</div>
+        <p className="text-xs text-slate-400">Uses native 4× Real-ESRGAN inference, with optional downsampling to 2×. Large sources may exceed the processing limit. Source files are kept.</p>
+      </div>}
       <div className="flex items-center gap-2 text-[10px] text-slate-500 font-mono relative z-10">
         <Shield className="w-3 h-3 text-emerald-500" />
         All tools run locally via yt-dlp + ffmpeg post-processors · No cloud upload
@@ -402,6 +408,7 @@ export const DEFAULT_SMART_TOOLS: SmartToolsState = {
   watermarkRegion: { xPct: 75, yPct: 5, wPct: 20, hPct: 10 },
   noiseReduction: false,
   upscaleAI: false,
+  upscaleScale: 2,
   splitByChapters: false,
   keepOriginalAudio: true,
   multiAudioTracks: false
